@@ -1,0 +1,9 @@
+Unspin.configure do |config|
+  config.vm.name = "alpine-demo"
+  config.vm.image = "alpine"
+
+  config.vm.provision :shell, inline: <<~SH
+    echo "Hello from vsock!" > /home/user/welcome.txt
+    cat /home/user/welcome.txt
+  SH
+end

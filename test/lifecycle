@@ -1,0 +1,71 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "open3"
+require "tmpdir"
+require "timeout"
+
+CLI = File.expand_path("../unspin", __dir__)
+
+def run(*args, code: 0, match: nil)
+  out, err, status = Open3.capture3(CLI, *args)
+  unless status.exitstatus == code && (!match || match.match?(out + err))
+    raise "#{args.inspect} exited with #{status.inspect}\n#{out}#{err}"
+  end
+  out
+end
+
+Dir.mktmpdir("unspin") do |project|
+  Dir.chdir(project) do
+    run "validate", code: 1
+    run "status", match: /stopped/
+    run "init"
+    example = File.read("Unfile")
+    run "init", code: 1
+    raise "init overwrote Unfile" unless File.read("Unfile") == example
+    run "validate", match: /1 provisioner/
+    File.write("Unfile", 'Unspin.configure { |c| c.vm.image = "other" }')
+    run "validate", code: 1, match: /only alpine/
+    File.write("Unfile", example)
+    begin
+      run "up", match: /Hello from vsock!/
+      run "up", match: /running: alpine-demo/
+      raise unless run("exec", "hostname") == "alpine-demo\n"
+      raise unless run("exec", "id", "-u") == "1000\n"
+      raise unless run("exec", "printf", "%s", "$HOME *") == "$HOME *"
+      raise unless run("exec", "sh", "-c", 'printf "\377"').b == "\xff".b
+      run "exec", "sh", "-c", "echo diagnostic >&2; exit 7", code: 7, match: /diagnostic/
+      Open3.popen2e(CLI, "console") do |input, output, child|
+        Timeout.timeout(30) do
+          response = +""
+          response << output.readpartial(4096) until response.include?("Ctrl+]")
+          input.write("cat /home/user/welcome.txt\r")
+          response << output.readpartial(4096) until response.include?("Hello from vsock!")
+          input.write("\x1d")
+          raise "detach failed" unless child.value.success?
+        end
+      end
+      run "status", match: /running/
+      File.write("Unfile", <<~'DSL')
+        Unspin.configure do |c|
+          c.vm.provision :shell, inline: "test $(id -u) = 0"
+          c.vm.provision :shell, path: "setup.sh", privileged: false
+        end
+      DSL
+      File.write("setup.sh", "test $(id -u) = 1000\necho saved > /home/user/marker\n")
+      run "provision"
+      run "stop"
+      run "status", match: /stopped/
+      File.write("setup.sh", "cat /home/user/marker\n")
+      run "up", match: /saved/
+      File.write("setup.sh", "exit 9\n")
+      run "provision", code: 9, match: /Provisioner 2 failed/
+      run "halt"
+      run "up", code: 9, match: /Provisioner 2 failed/
+      run "status", match: /stopped/
+    ensure
+      run "halt"
+    end
+  end
+end
+puts "Alpine lifecycle, console, vsock provisioning and persistence OK"

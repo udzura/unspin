@@ -1,0 +1,17 @@
+#!/usr/bin/env fluxpinel
+# frozen_string_literal: true
+
+require "json"
+require "socket"
+require "io/console"
+require_relative "lib/unspin/config"
+require_relative "lib/unspin/cli"
+
+begin
+  exit Unspin::CLI.new.run(ARGV)
+rescue Interrupt
+  exit 130
+rescue SyntaxError, LoadError, StandardError => e
+  warn "unspin: #{e.message}"
+  exit 1
+end

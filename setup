@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+for tool in spin spinel fluxpinel git curl shasum; do
+  command -v "$tool" >/dev/null || { echo "Missing $tool. See README.md." >&2; exit 1; }
+done
+if [ "$(uname -s)" = Darwin ]; then
+  export CC="${CC:-/usr/bin/clang}"
+fi
+export SPINEL_WORKERS="${SPINEL_WORKERS:-2}"
+spin vendor
+. ./vendor/packages/wardite-unkernel-0.2.0/script/fetch.sh
+fetch_guest build/images alpine
+echo "Building the Alpine VM. Compiler output goes to build/compile.log."
+if ! spin build unspin-vm -- -O2 --jobs=2 --split-parts=6 >build/compile.log 2>&1; then
+  tail -n 25 build/compile.log >&2
+  exit 1
+fi
+build/bin/unspin-vm --version
+./unspin --version

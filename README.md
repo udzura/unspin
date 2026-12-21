@@ -1,0 +1,108 @@
+# unspin
+
+Start an Alpine Linux guest from a Ruby `Unfile`. Attach to its serial
+console, run commands over vsock and shut it down from the same directory.
+
+[日本語の手順](docs/quickstart-ja.md) · [Example Unfile](examples/alpine/Unfile)
+
+[Fluxpinel](https://github.com/matz/spinel/tree/2fd3bb6c2de760604359e48ec71d78b7be4b95f2/fluxpinel)
+loads the DSL and controls a background process. Spinel compiles the VM,
+[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/v0.2.0)
+and [Wardite](https://github.com/udzura/wardite/tree/v1.5.0-rc1) into one
+native executable. The guest runs the upstream
+[unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
+Wasm kernel. Commands use kwtty on vsock port 1022, so provisioning works
+without SSH or a guest network.
+
+## Setup
+
+Tested on Apple Silicon macOS. You need a C compiler, make, git, curl,
+shasum, `spin`, `spinel` and `fluxpinel`. If you already have those commands
+from the tested Spinel revision, skip the toolchain build. A local checkout
+of Spinel works without a system-wide install.
+
+```sh
+git clone https://github.com/matz/spinel.git spinel-unspin
+cd spinel-unspin
+git checkout 2fd3bb6c2de760604359e48ec71d78b7be4b95f2
+make deps
+make -j4 fluxpinel
+export PATH="$PWD/bin:$PATH"
+cd ..
+```
+
+```sh
+git clone https://github.com/udzura/unspin.git
+cd unspin
+./setup
+export PATH="$PWD:$PATH"
+```
+
+Setup vendors the locked packages, downloads and verifies the kernel and
+Alpine image, then compiles `build/bin/unspin-vm`. Rerun setup after an
+upgrade with the guest stopped. Keep both PATH entries in new shells.
+Neither the CLI nor the running VM needs a separate CRuby install.
+
+## First boot
+
+Run every command from the directory containing your Unfile. Only use
+projects you trust. The Unfile executes Ruby on your **host**, including
+when you run `validate`. Provisioning scripts execute in the **guest**.
+
+```sh
+mkdir -p ~/unspin-demo
+cd ~/unspin-demo
+unspin init
+cat Unfile
+unspin validate
+unspin up
+unspin status
+unspin exec hostname
+unspin console
+```
+
+The console opens at the Alpine user's shell. Try `id`, `uname -srm` and
+`cat /home/user/welcome.txt`. Press **Ctrl+]** to detach. Back on the host,
+use `unspin provision` to run the provisioners again, then `unspin halt`
+(or `unspin stop`) to sync and power down. You can reconnect with
+`unspin console` while the guest is running. Only one console can be attached.
+
+## Unfile
+
+```ruby
+Unspin.configure do |config|
+  config.vm.name = "devbox"
+  config.vm.image = "alpine"
+  config.vm.persistent = true
+  config.vm.provision :shell, inline: "echo ready > /etc/demo-state"
+  config.vm.provision :shell, path: "setup.sh", privileged: false
+end
+```
+
+- The hostname defaults to `unspin`. Alpine is the only supported image.
+- Persistent storage is on by default. The guest's kwdata disk is
+  `.unspin/data.ext4`. Files under `/home/user` survive a clean restart.
+  With `persistent = false` the VM leaves this disk detached.
+- Provisioners run in order on each cold boot, using `/bin/sh -eu -s`.
+  Supply one of `inline:` or `path:` (relative to the project). The default
+  user is root. Set `privileged: false` for the Alpine user. Make scripts
+  safe to run more than once. A failed step stops the sequence and returns
+  its status. Failure during startup also powers down the guest.
+- `up` on a running VM reports its status. `provision` reads the current
+  scripts and leaves the VM running even on error. Restart for changes to
+  the hostname or disk. `exec` passes individual arguments to a command as
+  the Alpine user and returns stdout, stderr and its exit status.
+- One background process per project owns the console and vsock devices.
+  Control traffic stays on a local Unix socket under `.unspin/` (mode 0700).
+  Check `.unspin/host.log` for startup errors. Keep this directory out of git.
+  Halt the VM before moving a project or working with its disk.
+
+## Development
+
+After setup, run `./test/lifecycle` with Ruby 4.0 for the test driver.
+It boots real guests in a temporary directory and checks the example,
+console detachment, binary output, exit status, persistence and provisioning
+failures. The runtime still uses Fluxpinel and Spinel.
+
+The code is licensed under [Apache-2.0](LICENSE). Dependencies and downloaded
+guest files retain their [upstream licenses](https://github.com/pithings/unkernel/blob/8c60aa603a3e57e385b2abc7217702faf9a6cf81/THIRD-PARTY.md).
