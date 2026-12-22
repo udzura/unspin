@@ -14,6 +14,14 @@ native executable. The guest runs the upstream
 Wasm kernel. Commands use kwtty on vsock port 1022, so provisioning works
 without SSH or a guest network.
 
+## Install a macOS arm64 package
+
+With Homebrew libffi and openssl@3 installed, extract the release archive and
+add its `bin` directory to PATH. Keep `libexec` next to `bin`. The archive
+includes the CLI interpreter and native VM. Skip the source build below and
+continue at [First boot](#first-boot). See the [build and Homebrew release
+procedure](docs/distribution-ja.md) for packaging and verification.
+
 ## Setup
 
 Tested on Apple Silicon macOS. You need a C compiler, make, git, curl,

@@ -1,0 +1,72 @@
+#!/bin/sh
+# Build the entire host runtime, without any user images or project state.
+set -eu
+cd "$(dirname "$0")/.."
+[ "$(uname -sm)" = 'Darwin arm64' ] || { echo 'Run on macOS arm64' >&2; exit 1; }
+export MACOSX_DEPLOYMENT_TARGET=15.0 CC=/usr/bin/clang
+revision=2fd3bb6c2de760604359e48ec71d78b7be4b95f2
+jobs=${JOBS:-4}
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+src=${SPINEL_DIR:-"$stage/spinel"}
+if [ -z "${SPINEL_DIR:-}" ]; then
+  git init -q "$src"
+  git -C "$src" fetch --depth=1 https://github.com/matz/spinel.git "$revision"
+  git -C "$src" checkout -q --detach FETCH_HEAD
+fi
+src=$(cd "$src" && pwd)
+[ "$(git -C "$src" rev-parse HEAD)" = "$revision" ] || { echo "Expected Spinel $revision" >&2; exit 1; }
+git -C "$src" diff --quiet HEAD -- || { echo "Expected an unmodified Spinel" >&2; exit 1; }
+make -C "$src" deps
+make -C "$src" -j"$jobs"
+# An installed interpreter normally hardcodes its library paths. Embed
+# the libraries and omit the optional IRB gems and the compiler kit.
+make -C "$src/fluxpinel" -j"$jobs" EMBED=1 IRB_LIBS_DIR="$stage/no-irb" all
+mkdir -p "$stage/tools"
+ln -s "$src/fluxpinel/build/fluxpinel" "$stage/tools/fluxpinel"
+export PATH="$stage/tools:$src/bin:$PATH"
+./setup
+version=$(./unspin --version | awk '{print $2}')
+tag=v$version
+name=unspin-$tag-macos-arm64
+out="$stage/$name"
+app="$out/libexec"
+pkg=wardite-unkernel-0.2.0
+mkdir -p "$out/bin" "$out/licenses" "$app/bin" "$app/build/bin" \
+  "$app/vendor/packages/$pkg" "$app/examples/alpine"
+cp packaging/launcher "$out/bin/unspin"
+cp "$src/fluxpinel/build/fluxpinel" "$app/bin/"
+cp build/bin/unspin-vm "$app/build/bin/"
+cp -R unspin lib "$app/"
+cp -R "vendor/packages/$pkg/lib" "$app/vendor/packages/$pkg/"
+cp examples/alpine/Unfile "$app/examples/alpine/"
+cp README.md LICENSE "$out/"
+cp LICENSE "$out/licenses/unspin"
+cp vendor/packages/wardite-1.5.0-rc2/LICENSE "$out/licenses/wardite"
+cp "vendor/packages/$pkg/LICENSE" "$out/licenses/wardite-unkernel"
+cp "$src/LICENSE" "$out/licenses/spinel"
+cp "$src/fluxpinel/LICENSE" "$out/licenses/fluxpinel"
+cp "$src/vendor/prism/LICENSE.md" "$out/licenses/prism"
+for license in "$src"/packages/*/LICENSE*; do
+  cp "$license" "$out/licenses/$(basename "$(dirname "$license")")"
+done
+cp spin.lock "$out/licenses/"
+printf 'Spinel and Fluxpinel %s\n' "$revision" > "$out/licenses/toolchain.txt"
+# Smoke test outside the checkout with no tools on PATH.
+mkdir "$stage/test"
+(
+  cd "$stage/test"
+  export PATH=/usr/bin:/bin
+  "$out/bin/unspin" init
+  "$out/bin/unspin" validate
+  "$app/build/bin/unspin-vm" --version
+)
+mkdir -p build/dist
+archive=build/dist/$name.tar.gz
+COPYFILE_DISABLE=1 tar -czf "$archive" -C "$stage" "$name"
+digest=$(shasum -a 256 "$archive" | awk '{print $1}')
+url="https://github.com/udzura/unspin/releases/download/$tag/$name.tar.gz"
+sed -e "s|@URL@|$url|" -e "s|@VERSION@|$version|" -e "s|@SHA256@|$digest|" \
+  packaging/unspin.rb.in > build/dist/unspin.rb
+printf '%s  %s.tar.gz\n' "$digest" "$name" > build/dist/SHA256SUMS
+echo "Wrote $archive, SHA256SUMS and the Homebrew formula in build/dist"

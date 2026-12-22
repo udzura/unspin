@@ -1,6 +1,8 @@
 # Alpine を起動する
 
-[README の手順](../README.md#setup) で Spinel、Fluxpinel と `unspin` をビルドする。起動に使うのは `spin` がビルドした VM と `fluxpinel`。ゲストの設定は、作業ディレクトリの `Unfile` に Ruby で書く。
+[配布パッケージ](distribution-ja.md) を使う場合は展開先の `bin` を PATH に追加し、空のディレクトリで `unspin init`、`unspin up`、`unspin console` を実行する。以下のソースビルドは不要。
+
+ソースから試す場合は [README の手順](../README.md#setup) で Spinel、Fluxpinel と `unspin` をビルドする。起動に使うのは `spin` がビルドした VM と `fluxpinel`。ゲストの設定は、作業ディレクトリの `Unfile` に Ruby で書く。
 
 既存環境ではゲストを停止し、リポジトリのルートで `./setup` を再実行する。`build/bin/unspin-vm --version` で [Wardite 1.5.0-rc2](https://github.com/udzura/wardite/releases/tag/v1.5.0-rc2) が表示されることを確認できる。VM 実行ファイルが変わると、次回の `unspin up` でカーネルを再変換する。
 

@@ -1,0 +1,31 @@
+#!/bin/sh
+# Test the exact archive with only macOS system tools on PATH. No build tree,
+# existing home directory, Ruby installation or toolchain should be needed.
+set -eu
+archive=${1:?usage: test/package ARCHIVE}
+project=$(mktemp -d)
+export HOME="$project/home"
+export UNSPIN_HOME="$HOME/.unspin"
+export PATH="$project/bin:/usr/bin:/bin"
+mkdir "$HOME" "$project/bin" "$project/installed package" "$project/demo"
+tar -xzf "$archive" --strip-components=1 -C "$project/installed package"
+ln -s "../installed package/bin/unspin" "$project/bin/unspin"
+chmod -R a-w "$project/installed package"
+cd "$project/demo"
+cleanup() {
+  unspin halt || return
+  chmod -R u+w "$project/installed package"
+  rm -rf "$project"
+}
+trap cleanup EXIT
+unspin --version
+unspin init
+unspin validate
+unspin up --quiet
+test "$(unspin exec hostname)" = alpine-demo
+unspin halt
+unspin prepare
+unspin up --quiet
+test "$(unspin exec cat /home/user/welcome.txt)" = 'Hello from vsock!'
+unspin halt
+echo 'Relocated installation, first boot and cached boot OK'
