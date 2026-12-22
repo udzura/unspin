@@ -1,0 +1,44 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "integration"
+
+in_project do
+  run "logs", success: false
+  run "logs", "--unknown", success: false
+  raise "logs created state" if File.exist?(".unspin")
+  run "init"
+  run "up", "--quiet"
+  run "halt"
+  File.write("Unfile", 'raise "unexpected Unfile evaluation"')
+  raise "boot mismatch" unless run("logs") == File.read(".unspin/boot.log")
+  raise "host mismatch" unless run("logs", "--host") == File.read(".unspin/host.log")
+  File.unlink(".unspin/host.log")
+  File.symlink("../Unfile", ".unspin/host.log")
+  run "logs", "--host", success: false
+  report = run("doctor")
+  %w[VM Controller Cache unkernel.wasm alpine.erofs unkernel.wmir].each do |label|
+    raise report unless report.include?("OK #{label}")
+  end
+  raise "doctor booted" unless run("status").strip == "stopped"
+end
+
+in_project do
+  saved = ENV["UNSPIN_HOME"]
+  begin
+    home = ENV["UNSPIN_HOME"] = File.expand_path("empty")
+    raise "no setup hint" unless run("doctor").include?("unspin prepare")
+    raise "doctor created cache" if File.exist?(home)
+    FileUtils.mkdir_p("#{home}/images")
+    require_relative "../lib/unspin/vm"
+    path = Unspin::VM::ALPINE
+    FileUtils.mkdir_p(File.dirname(path))
+    File.write(path, "corrupted")
+    report = run("doctor", success: false)
+    raise report unless report.include?("FAIL alpine.erofs")
+    raise "unexpected download" unless File.read(path) == "corrupted"
+  ensure
+    ENV["UNSPIN_HOME"] = saved
+  end
+end
+puts "Offline doctor and saved guest/host logs OK"

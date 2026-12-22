@@ -1,0 +1,18 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "integration"
+
+in_project do
+  File.write("Unfile", "Unspin.configure { |c| c.vm.network = :yes }")
+  raise "bad config" unless run("validate", success: false).include?("network")
+  File.write("Unfile", "Unspin.configure { |c| c.vm.persistent = false }")
+  run "up", "--quiet"
+  run "exec", "test", "-e", "/sys/class/net/eth0", success: false
+  run "halt"
+  File.write("Unfile", "Unspin.configure { |c| c.vm.network = true }")
+  run "up", "--quiet"
+  raise "DHCP" unless run("exec", "ip", "-4", "addr", "show", "dev", "eth0").include?("10.0.2.15")
+  raise "DNS" unless run("exec", "cat", "/etc/resolv.conf").include?("10.0.2.3")
+end
+puts "Network opt-in, DHCP and DNS configuration OK"

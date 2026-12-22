@@ -7,6 +7,9 @@ module Unspin
   STATE = ".unspin"
   SOCKET = ".unspin/control.sock"
   LOG = ".unspin/host.log"
+  LOCK = ".unspin/lock"
+  DISK = ".unspin/data.ext4"
+  BOOT_LOG = ".unspin/boot.log"
   VERSION = "0.1.0"
 
   class CLI
@@ -14,20 +17,29 @@ module Unspin
       Usage: unspin COMMAND
         init            Write a sample Unfile in the current directory
         validate        Evaluate the trusted Unfile and check the configuration
-        prepare         Prepare the shared Alpine kernel without starting a VM
+        prepare         Fetch Alpine and prepare its kernel without starting a VM
         up [--quiet]    Boot and provision Alpine (--quiet silences successful runs)
+        restart [--quiet]   Reload the Unfile and reboot, preserving the disk
+        destroy [--force]   Stop the VM and delete this project's disk and logs
+        logs [--host]   Print the last boot log or the host diagnostics
+        doctor          Check the installation and cached images offline
         status          Show the state of this directory's VM
         console         Enter the guest shell (exit logs out, Ctrl+] detaches)
-        exec CMD ...    Run an argument vector in the guest over vsock
+        cp SRC DST      Copy one file (prefix the guest path with :/)
+        exec [-i] [--user USER] [--] CMD ...    Run a guest command over vsock
+        sudo [-i] [--] CMD ...                 Run as guest root
+                          -i forwards stdin through EOF
         provision       Run this Unfile's provisioners again
         halt, stop      Sync the guest and power it down
     TEXT
 
     def run(args)
       command = args.shift
-      quiet = command == "up" && args.first == "--quiet"
-      args.shift if quiet
-      if command != "exec" && !args.empty?
+      quiet = %w[up restart].include?(command) && args.first == "--quiet"
+      force = command == "destroy" && args.first == "--force"
+      host_log = command == "logs" && args.first == "--host"
+      args.shift if quiet || force || host_log
+      if !%w[exec sudo cp].include?(command) && !args.empty?
         raise ArgumentError, "unexpected arguments. See unspin --help"
       end
       case command
@@ -37,21 +49,28 @@ module Unspin
         puts "unspin #{VERSION}"
       when "init"
         File.open("Unfile", File::WRONLY | File::CREAT | File::EXCL, 0o644) do |file|
-          file.write(File.read(File.join(ROOT, "examples/alpine/Unfile")))
+          file.write(BUNDLED ? BUNDLED_UNFILE : File.read(File.join(ROOT, "examples/alpine/Unfile")))
         end
         puts "Created Unfile. Review it, then run unspin up."
       when "validate"
         config = Unspin.read_config
         puts "Valid Unfile (#{config['image']}, #{config['scripts'].size} provisioners)"
+      when "doctor"
+        require_relative "doctor"
+        return Doctor.new.run
+      when "logs"
+        return logs(host_log ? LOG : BOOT_LOG)
       when "prepare"
         path = VM.prepare { |message| warn message }
         puts "Ready to boot with #{path}"
       when "__serve"
         require_relative "server"
         return Server.new.run
-      when "up"
-        return start(quiet)
-      when "status", "console", "exec", "provision", "halt", "stop"
+      when "up", "restart"
+        return start(quiet, restart: command == "restart")
+      when "destroy"
+        return destroy(force)
+      when "status", "console", "exec", "sudo", "cp", "provision", "halt", "stop"
         command = "halt" if command == "stop"
         return client(command, args)
       else
@@ -63,6 +82,7 @@ module Unspin
     private
 
     def connect
+      raise "invalid control socket" if File.symlink?(SOCKET)
       UNIXSocket.new(SOCKET)
     rescue Errno::ENOENT, Errno::ECONNREFUSED
       nil
@@ -80,16 +100,33 @@ module Unspin
       end
     end
 
-    def start(quiet)
+    def logs(path)
+      raise "no log at #{path}. Run unspin up first" unless File.exist?(STATE)
+      state_directory
+      File.open(path, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
+        stat = file.stat
+        raise "expected a private regular log" unless stat.file? && stat.uid == Process.uid && stat.nlink == 1
+        while (chunk = file.read(16_384))
+          STDOUT.write(chunk)
+        end
+      end
+      0
+    rescue Errno::ENOENT
+      raise "no log at #{path}. Run unspin up first"
+    end
+
+    def start(quiet, restart: false)
       config = Unspin.read_config
       state_directory
-      if (socket = connect)
+      if !restart && (socket = connect)
         return request(socket, "status", {}, quiet: quiet)
       end
       VM.check_build
+      VM.check_network if config.fetch("network")
+      with_stopped_vm {} if restart
       local, remote = UNIXSocket.pair
       log = File.open(LOG, File::WRONLY | File::CREAT | File::APPEND | File::NOFOLLOW, 0o600)
-      pid = Process.spawn(VM.environment, File.join(ROOT, "unspin"), "__serve", in: remote, out: remote, err: log)
+      pid = Process.spawn(VM.environment, COMMAND, "__serve", in: remote, out: remote, err: log)
       remote.close
       log.close
       warn BootLog.heading(config.fetch("name")) unless quiet
@@ -104,22 +141,143 @@ module Unspin
       log&.close
     end
 
+    # Shutdown acknowledges poweroff before the server unlinks its socket.
+    # Wait for that server to release the same lock used by a cold boot.
+    def with_stopped_vm
+      socket = connect
+      if socket
+        code = request(socket, "halt", {}, quiet: true)
+        raise "failed to halt the VM" unless code.zero?
+      end
+      flags = File::RDWR | File::CREAT | File::NOFOLLOW | File::NONBLOCK
+      File.open(LOCK, flags, 0o600) do |lock|
+        raise "invalid project lock" unless lock.stat.file? && lock.stat.nlink == 1
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+        until lock.flock(File::LOCK_EX | File::LOCK_NB)
+          if !socket || Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+            raise "another VM is starting or running"
+          end
+          sleep 0.02
+        end
+        yield
+      end
+    ensure
+      socket&.close
+    end
+
+    def destroy(force)
+      return 0 unless File.exist?(STATE) || File.symlink?(STATE)
+      state_directory
+      unless force
+        raise "destroy needs confirmation. Pass --force for non-interactive use" unless STDIN.tty?
+        warn "Destroy the VM, disk and logs in #{File.expand_path(STATE)}? Type yes to continue."
+        return 1 unless STDIN.gets&.strip == "yes"
+      end
+      with_stopped_vm do
+        # Never remove the directory recursively. It may contain user files
+        # or even the shared cache when the project is the home directory.
+        files = [DISK, BOOT_LOG, LOG].select { |path| File.exist?(path) || File.symlink?(path) }
+        files.each do |path|
+          stat = File.lstat(path)
+          raise "refusing to remove #{path}" unless stat.file? && stat.uid == Process.uid && stat.nlink == 1
+        end
+        if files.include?(DISK)
+          disk = File.open(DISK, File::RDONLY | File::NOFOLLOW | File::NONBLOCK)
+          raise "disk already in use" unless disk.flock(File::LOCK_EX | File::LOCK_NB)
+        end
+        File.unlink(SOCKET) if File.socket?(SOCKET)
+        files.each { |path| File.unlink(path) }
+        File.unlink(LOCK)
+        Dir.rmdir(STATE) if Dir.empty?(STATE)
+      ensure
+        disk&.close
+      end
+      puts "destroyed"
+      0
+    end
+
+    def exec_options(args, sudo:)
+      user = sudo ? "root" : nil
+      input = false
+      while args.first&.start_with?("-")
+        flag = args.shift
+        case flag
+        when "--"
+          break
+        when "-i"
+          input = true
+        when "--user", /\A--user=/
+          raise ArgumentError, "user already specified" if user
+          user = flag == "--user" ? args.shift : flag.delete_prefix("--user=")
+          if !user || user.empty? || user.start_with?("-")
+            raise ArgumentError, "expected a user name or UID after --user"
+          end
+        else
+          raise ArgumentError, "unknown exec option #{flag}. Use -- before the command"
+        end
+      end
+      raise ArgumentError, "usage: unspin exec [-i] [--user USER] CMD [ARG...]" if args.empty?
+      options = {"argv" => args, "user" => user == "root" ? "0" : user.to_s}
+      # Read before connecting so a slow producer never blocks the daemon's
+      # control socket. kwtty pipes carry a finite, binary input and EOF.
+      options["stdin"] = [STDIN.binmode.read].pack("m0") if input
+      options
+    end
+
     def client(command, args)
       return stopped(command) unless File.exist?(STATE)
       state_directory
+      return stopped(command) unless File.socket?(SOCKET)
+      options = {}
+      if command == "exec" || command == "sudo"
+        options = exec_options(args, sudo: command == "sudo")
+        command = "exec"
+      elsif command == "provision"
+        options["scripts"] = Unspin.read_config.fetch("scripts")
+      end
       socket = connect
       return stopped(command) unless socket
-      options = {}
-      if command == "provision"
-        options["scripts"] = Unspin.read_config.fetch("scripts")
-      elsif command == "exec"
-        args.shift if args[0] == "--"
-        raise ArgumentError, "usage: unspin exec CMD [ARG...]" if args.empty?
-        options["argv"] = args
-      end
+      return copy(socket, args) if command == "cp"
       request(socket, command, options)
     ensure
       socket&.close
+    end
+
+    # kwtty pipes carry arbitrary bytes. Only the fixed script is parsed by
+    # the guest shell, and the destination is always a positional argument.
+    UPLOAD = <<~'SH'
+      set -eu
+      test ! -d "$1" || { echo "expected a file destination" >&2; exit 1; }
+      tmp=$(mktemp "$1.unspin-XXXXXXXX")
+      trap 'rm -f "$tmp"' EXIT
+      cat > "$tmp"
+      mv -f "$tmp" "$1"
+    SH
+
+    def copy(socket, args)
+      unless args.length == 2 && args.count { |s| s.start_with?(":") } == 1 &&
+             args.any? { |s| s.start_with?(":/") && s.size > 2 }
+        raise ArgumentError, "usage: unspin cp HOST :/guest/path or unspin cp :/guest/path HOST"
+      end
+      source, dest = args
+      if dest.start_with?(":")
+        raise ArgumentError, "expected a regular file: #{source}" unless File.file?(source)
+        options = {"argv" => ["/bin/sh", "-c", UPLOAD, "cp", dest.delete_prefix(":")],
+                   "stdin" => [File.binread(source)].pack("m0")}
+        return request(socket, "exec", options)
+      end
+
+      # A partial transfer or a guest error must not truncate a host file.
+      path = File.expand_path(dest)
+      raise ArgumentError, "expected a regular file: #{dest}" if File.exist?(path) && !File.file?(path)
+      Tempfile.create(".unspin-cp", File.dirname(path)) do |file|
+        file.binmode
+        options = {"argv" => ["cat", source.delete_prefix(":")]}
+        code = request(socket, "exec", options, output: file)
+        file.close
+        File.rename(file.path, path) if code.zero?
+        code
+      end
     end
 
     def stopped(command)
@@ -127,9 +285,9 @@ module Unspin
       %w[status halt].include?(command) ? 0 : 1
     end
 
-    def request(socket, command, options, quiet: false)
+    def request(socket, command, options, quiet: false, output: STDOUT)
       socket.puts(JSON.generate(options.merge("command" => command)))
-      code = receive(socket, quiet: quiet)
+      code = receive(socket, quiet: quiet, output: output)
       return code unless command == "console" && code.zero?
       warn "Connected. Type exit to log out or press Ctrl+] to detach."
       if STDIN.tty?
@@ -144,7 +302,7 @@ module Unspin
       0
     end
 
-    def receive(socket, quiet: false)
+    def receive(socket, quiet: false, output: STDOUT)
       log = nil
       loop do
         line = socket.gets
@@ -160,7 +318,7 @@ module Unspin
         log&.draw
         code = response.fetch("code")
         unless quiet && code.zero?
-          STDOUT.write(response.fetch("stdout").unpack1("m0"))
+          output.write(response.fetch("stdout").unpack1("m0"))
           STDERR.write(response.fetch("stderr").unpack1("m0"))
         end
         return code

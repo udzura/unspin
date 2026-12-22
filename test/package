@@ -1,0 +1,44 @@
+#!/bin/sh
+# Test the exact archive with only macOS system tools on PATH. No build tree,
+# existing home directory, Ruby installation or toolchain should be needed.
+set -eu
+archive=${1:?usage: test/package ARCHIVE}
+project=$(mktemp -d)
+export HOME="$project/home"
+export UNSPIN_HOME="$HOME/.unspin"
+export PATH="$project/bin:/usr/bin:/bin"
+mkdir "$HOME" "$project/bin" "$project/installed package" "$project/demo"
+tar -xzf "$archive" --strip-components=1 -C "$project/installed package"
+ln -s "../installed package/bin/unspin" "$project/bin/unspin"
+chmod -R a-w "$project/installed package"
+cd "$project/demo"
+cleanup() {
+  unspin halt || return
+  chmod -R u+w "$project/installed package"
+  rm -rf "$project"
+}
+trap cleanup EXIT
+# The CLI must survive relocation without an interpreter or loose Ruby files.
+(
+  cd "$project/installed package"
+  test -x bin/unspin
+  test -x libexec/bin/unspin-vm
+  test -x libexec/bin/kwnet
+  test "$(find bin libexec ! -type d | LC_ALL=C sort)" = "bin/unspin
+libexec/bin/kwnet
+libexec/bin/unspin-vm"
+)
+unspin --version
+unspin doctor
+unspin init
+unspin validate
+unspin up --quiet
+test "$(unspin exec hostname)" = alpine-demo
+unspin halt
+unspin prepare
+printf '%s\n' 'Unspin.configure { |c| c.vm.network = true }' > Unfile
+unspin up --quiet
+unspin exec ip -4 addr show dev eth0 | grep -q 10.0.2.15
+test "$(unspin exec cat /home/user/welcome.txt)" = 'Hello from vsock!'
+unspin halt
+echo 'Relocated installation, first boot and cached boot OK'

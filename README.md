@@ -7,17 +7,28 @@ console, run commands over vsock and shut it down from the same directory.
 
 [Fluxpinel](https://github.com/matz/spinel/tree/2fd3bb6c2de760604359e48ec71d78b7be4b95f2/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
-[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/v0.2.0)
+[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/v0.3.0)
 and [Wardite](https://github.com/udzura/wardite/tree/v1.5.0-rc2) into one
 native executable. The guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
 Wasm kernel. Commands use kwtty on vsock port 1022, so provisioning works
 without SSH or a guest network.
 
+## Install a macOS arm64 package
+
+With Homebrew libffi, libslirp and openssl@3 installed, extract the release archive and
+add its `bin` directory to PATH. Keep `libexec` next to `bin`.
+`bin/unspin` embeds Fluxpinel, the Ruby controller and the example Unfile.
+It resolves `libexec/bin/unspin-vm` and `libexec/bin/kwnet` relative to
+the installed executable, including when launched through a symlink.
+The project Unfile is still loaded at runtime.
+Continue at [First boot](#first-boot). See the [build and Homebrew release
+procedure](docs/distribution-ja.md) for packaging and verification.
+
 ## Setup
 
 Tested on Apple Silicon macOS. You need a C compiler, make, git, curl,
-shasum, `spin`, `spinel` and `fluxpinel`. If you already have those commands
+`spin`, `spinel` and `fluxpinel`. If you already have those commands
 from the tested Spinel revision, skip the toolchain build. A local checkout
 of Spinel works without a system-wide install.
 
@@ -38,8 +49,7 @@ cd unspin
 export PATH="$PWD:$PATH"
 ```
 
-Setup vendors the locked packages, downloads and verifies the kernel and
-Alpine image, then compiles `build/bin/unspin-vm`. Rerun setup after an
+Setup vendors the locked packages and compiles `build/bin/unspin-vm`. Rerun setup after an
 upgrade with the guest stopped. Keep both PATH entries in new shells.
 Neither the CLI nor the running VM needs a separate CRuby install.
 
@@ -49,11 +59,15 @@ executable changed.
 
 ## Prepare the kernel
 
-The first `unspin up` compiles the kernel automatically. To do that work
+The first `unspin up` downloads the pinned unkernel Wasm kernel and Alpine
+image over HTTPS, checks both SHA-256 digests, then compiles the kernel. To do that work
 ahead of time, run `unspin prepare` after setup from any directory. It
 needs no Unfile and starts no guest.
 
-All projects using this installation share `build/images/unkernel.wmir`.
+Images live in `~/.unspin/images/<release>/`. Projects share the prepared
+kernel in `~/.unspin/cache/<build-key>/unkernel.wmir`. Set `UNSPIN_HOME` to
+an absolute path to relocate both. Existing verified downloads from a source
+checkout in `build/images` can seed the cache. Warm boots work offline.
 Both commands reuse it while the kernel, VM executable and prepared file
 match their recorded SHA-256 digests. A missing, stale or damaged file is
 rebuilt on the next boot or `prepare`. The VM executable includes the
@@ -127,6 +141,89 @@ end
   Control traffic stays on a local Unix socket under `.unspin/` (mode 0700).
   Check `.unspin/host.log` for startup errors. Keep this directory out of git.
   Halt the VM before moving a project or working with its disk.
+
+## Run commands and send input
+
+```sh
+printf 'one\ntwo\n' | unspin exec -i wc -l
+unspin exec --user root id -u
+unspin sudo id -u
+unspin sudo -i sh -eu < setup.sh
+```
+
+`exec` defaults to the Alpine user. Pass `--user NAME` or `--user UID` to
+select another guest account. `sudo` is shorthand for `exec --user root`
+and only changes the guest identity. Options precede the command. Use `--`
+to end option parsing. Arguments are literal. Standard input defaults to
+empty. With `-i`, the CLI reads bytes through EOF before sending the request.
+Input and output are buffered. Use `console` for interactive programs.
+
+## Inspect the VM
+
+- `unspin logs` prints the full guest log of the last boot, even after halt.
+  Use `unspin logs --host` for controller diagnostics across boots.
+- `unspin doctor` checks the runtime, native helpers and cached checksums
+  offline. Missing initial downloads are informational. A failed check
+  returns a nonzero status. The command never evaluates the Unfile or
+  starts a VM. Run `unspin prepare` to fetch or repair images.
+
+## Restart or remove a project VM
+
+`unspin restart` reads and validates the current Unfile, then syncs, stops
+and boots the VM again. It also works when stopped. Add `--quiet` to silence
+a successful restart. The data disk is kept and provisioning runs again.
+
+`unspin destroy` stops the VM and permanently deletes this project's disk
+and logs. Type `yes` to confirm or use `--force` in automation. Back up any
+data you need first. The Unfile, other files and shared images are kept.
+Destroy does not evaluate the Unfile.
+
+## IPv4 networking
+
+Networking defaults to off. Set `config.vm.network = true` in a trusted
+Unfile and boot again to give the guest outbound IPv4 through libslirp.
+This can reach networks available to the host. The host loopback alias is
+disabled. No SSH or networking is needed for exec or provisioning.
+
+The macOS package includes the kwnet helper. For a source build, install
+libslirp 4.9 or later and pkg-config (on macOS, `brew install libslirp pkgconf`)
+before setup, or run `script/build-network` afterwards. Run `test/network`
+to check both the disabled default and the guest DHCP and DNS settings.
+
+### Forward TCP ports
+
+```ruby
+Unspin.configure do |config|
+  config.vm.forward guest: 3000, host: 8080
+end
+```
+
+Connect to `127.0.0.1:8080` on the host. The guest service should listen on
+its Ethernet address or `0.0.0.0:3000`. Forwarding enables IPv4, including
+outgoing connections. An explicit `network = false` conflicts with forwarding.
+Add multiple rules using distinct host ports. A bind error aborts startup and
+releases earlier listeners. Stop and start the VM to change the rules.
+
+## Share a directory
+
+In the Unfile, use `config.vm.share "./src", "/mnt/host", readonly: true`
+to mount one directory over 9P at boot, before provisioning. The guest path
+defaults to `/mnt/host`. The guest sees ordinary files inside the selected
+directory, including dotfiles. Use a dedicated directory without credentials
+or VM state. Symlinks and special files are omitted. Guest caches may briefly
+delay host edits. No guest network or SSH is needed.
+
+## Copy a file
+
+```sh
+unspin cp ./hello.rb :/home/user/hello.rb
+unspin cp :/home/user/result.txt ./result.txt
+```
+
+Prefix one absolute guest path with `:`. Copying runs as the Alpine user
+over vsock and does not need a share. Specify a file name on both sides.
+Files are buffered in memory and replaced on success. This command copies
+contents only, without modes, ownership or directory trees.
 
 ## Development
 

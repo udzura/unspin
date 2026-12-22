@@ -1,6 +1,8 @@
 # Alpine を起動する
 
-[README の手順](../README.md#setup) で Spinel、Fluxpinel と `unspin` をビルドする。起動に使うのは `spin` がビルドした VM と `fluxpinel`。ゲストの設定は、作業ディレクトリの `Unfile` に Ruby で書く。
+[配布パッケージ](distribution-ja.md) を使う場合は展開先の `bin` を PATH に追加し、空のディレクトリで `unspin init`、`unspin up`、`unspin console` を実行する。以下のソースビルドは不要。
+
+ソースから試す場合は [README の手順](../README.md#setup) で Spinel、Fluxpinel と `unspin` をビルドする。起動に使うのは `spin` がビルドした VM と `fluxpinel`。ゲストの設定は、作業ディレクトリの `Unfile` に Ruby で書く。
 
 既存環境ではゲストを停止し、リポジトリのルートで `./setup` を再実行する。`build/bin/unspin-vm --version` で [Wardite 1.5.0-rc2](https://github.com/udzura/wardite/releases/tag/v1.5.0-rc2) が表示されることを確認できる。VM 実行ファイルが変わると、次回の `unspin up` でカーネルを再変換する。
 
@@ -21,7 +23,7 @@ unspin console
 
 起動前に変換を済ませたい場合は、セットアップ後に任意のディレクトリで `unspin prepare` を実行する。`Unfile` は不要で、ゲストは起動しない。変換には `unspin-vm` に組み込まれた Wardite を使う。
 
-変換結果は unspin のインストール先の `build/images/unkernel.wmir` に保存され、すべてのプロジェクトで共有される。`prepare` と `up` はカーネル、VM 実行ファイル、変換結果の SHA-256 を確認し、変更や欠損があれば作り直す。起動中のゲストに再度 `up` を実行すると、従来どおり状態だけを表示する。
+初回の `prepare` または `up` がカーネルと Alpine を取得し、SHA-256 を検証して `~/.unspin/images/` に保存する。従来の `build/images` に検証済みのファイルがあれば再利用する。変換結果は `~/.unspin/cache/<ビルド識別子>/unkernel.wmir` に保存され、すべてのプロジェクトで共有される。保存先は `UNSPIN_HOME` で変更できる。`prepare` と `up` はカーネル、VM 実行ファイル、変換結果の SHA-256 を確認し、変更や欠損があれば作り直す。起動中のゲストに再度 `up` を実行すると、従来どおり状態だけを表示する。
 
 `up` がゲストを起動し、vsock でシェルスクリプトを送る。端末では起動ログの直近5行をシアンで表示する。`NO_COLOR=1 unspin up` で色を消せる。
 
@@ -52,6 +54,59 @@ unspin status
 ```
 
 最後に `stopped` と表示される。`stop` でも停止できる。ホスト側の診断ログは `.unspin/host.log` に残る。
+
+## パイプ入力とゲストの root 権限
+
+```sh
+printf 'hello\n' | unspin exec -i cat
+unspin exec --user root id -u
+unspin sudo id -u
+unspin sudo -i sh -eu < setup.sh
+```
+
+`-i` 指定時は入力を EOF まで読み込んでから転送する。対話操作には
+`console` を使う。`--user` にはゲストのユーザー名または UID を指定する。
+`sudo` は `exec --user root` の別名で、ホストの権限は変わらない。
+
+## ログと診断
+
+停止中でも `unspin logs` で直近の起動ログを、`unspin logs --host` で
+管理プロセスの診断ログを確認できる。`unspin doctor` は Unfile を評価せずに
+インストールとキャッシュをオフラインで確認する。取得前のイメージは案内のみで、
+破損時はエラーになる。`unspin prepare` で再取得・再生成できる。
+
+## 再起動と削除
+
+`unspin restart` で Unfile を読み直し、ディスクを保持して再起動する。
+設定が無効なら停止前にエラーになる。停止中はそのまま起動できる。
+`unspin destroy` は停止後にプロジェクトの永続ディスクとログを削除する。
+必要なデータは先に退避する。確認時に `yes` と入力する。自動実行では明示的に
+`--force` を指定する。Unfile、共有キャッシュ、他のファイルは残る。
+
+## ネットワークを有効にする
+
+既定では無効。信頼できるプロジェクトの `Unspin.configure` 内で
+`config.vm.network = true` を指定し、起動し直すとゲストから IPv4 で通信できる。
+ホストが接続できるネットワークにゲストからも接続できる。ホストのループバックへの
+別名は無効。ソース版は `brew install libslirp pkgconf` の後に
+`./script/build-network` でヘルパーを用意する。
+
+ホストからゲストの TCP サービスに接続する場合は
+`config.vm.forward guest: 3000, host: 8080` と書く。ゲストで
+`0.0.0.0:3000` に待ち受けると、ホストの `127.0.0.1:8080` から接続できる。
+転送を指定すると外向きの IPv4 通信も有効になる。明示的な `network = false`
+との併用はできない。ホスト側のポートは重複させずに複数指定できる。
+
+## ディレクトリを読み取り専用で共有する
+
+`config.vm.share "./src", "/mnt/host", readonly: true` と書くと、起動時の
+プロビジョニング前にホストの `src` がゲストから読める。1つのディレクトリに
+対応し、マウント先は省略すると `/mnt/host` になる。隠しファイルも読めるため
+認証情報や `.unspin` を含まないディレクトリを選ぶ。ネットワーク設定は不要。
+
+ファイルをコピーする場合は共有設定も不要。`unspin cp ./hello.rb :/home/user/hello.rb`
+で送り、`unspin cp :/home/user/result.txt ./result.txt` で取り出す。
+両方ともファイル名まで指定する。内容をメモリに読み込み、成功時に宛先を置き換える。
 
 ## 自分の Unfile を書く
 
