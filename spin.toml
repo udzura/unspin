@@ -3,5 +3,5 @@ name = "unspin"
 version = "0.1.0"
 
 [dependencies]
-wardite = { git = "https://github.com/udzura/wardite.git", ref = "codex/trim-large-frames" }
+wardite = { git = "https://github.com/udzura/wardite.git", ref = "v1.5.0-rc2" }
 wardite-unkernel = { git = "https://github.com/udzura/wardite-unkernel.git", ref = "v0.2.0" }
