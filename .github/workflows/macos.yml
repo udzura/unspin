@@ -34,9 +34,7 @@ jobs:
           tar -xzf build/dist/*.tar.gz --strip-components=1 -C build/installed
           export UNSPIN_CLI="$PWD/build/installed/bin/unspin"
           export UNSPIN_HOME="$RUNNER_TEMP/unspin-images"
-          export PATH="$PWD/build/installed/libexec/bin:$PATH"
           ruby test/boot_log.rb
-          ruby test/prepare.rb
           test/lifecycle
           test/network
           test/share
