@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../../vendor/packages/wardite-unkernel-0.2.0/lib/wardite/unkernel"
+require_relative "../../vendor/packages/wardite-unkernel-0.3.0/lib/wardite/unkernel"
 
 module Unspin
   # One daemon owns the serial terminal, the guest, and the vsock endpoints.
@@ -9,7 +9,8 @@ module Unspin
       Process.setsid
       File.umask(0o077)
       @config = JSON.parse(STDIN.gets)
-      @lock = File.open(File.join(STATE, "lock"), File::RDWR | File::CREAT | File::NOFOLLOW, 0o600)
+      @lock = File.open(LOCK, File::RDWR | File::CREAT | File::NOFOLLOW | File::NONBLOCK, 0o600)
+      raise "invalid project lock" unless @lock.stat.file? && @lock.stat.nlink == 1
       raise "another VM is starting or running" unless @lock.flock(File::LOCK_EX | File::LOCK_NB)
       @locked = true
       File.unlink(SOCKET) if File.socket?(SOCKET)
@@ -45,7 +46,7 @@ module Unspin
 
     def start_guest
       name = @config.fetch("name")
-      BootLog.record(File.join(STATE, "boot.log"), name) do |log|
+      BootLog.record(BOOT_LOG, name) do |log|
         @boot_log = log
         kernel = VM.prepare { |message| progress("#{message}\n") }
         progress("Loading unkernel.wmir and alpine.erofs\n")
@@ -83,8 +84,11 @@ module Unspin
       begin
         @vm = Wardite::Unkernel.boot(
           host_command: [VM::BINARY, kernel, VM::ALPINE],
-          data: @config["persistent"] ? File.join(STATE, "data.ext4") : nil,
-          net: @config.fetch("network"), console_io: slave, log: STDERR, timeout: 180
+          data: @config["persistent"] ? DISK : nil,
+          share: @config["share"], share_target: @config["share_target"],
+          net: @config.fetch("network"), forwards: @config.fetch("forwards").to_h,
+          kwnet_path: BUNDLED ? VM::KWNET : nil,
+          console_io: slave, log: STDERR, timeout: 180
         )
       ensure
         signal.close
@@ -192,6 +196,21 @@ module Unspin
       @pending = @pending.byteslice(-4096, 4096) if @pending.bytesize > 4096
     end
 
+    # An old prompt can signal logout before init has attached the next
+    # login to hvc0. Retry only that gap, with one deadline for all probes.
+    def console_login
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+      loop do
+        remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        break unless remaining.positive?
+        login = @vm.exec("/bin/sh", "-c", LOGIN_PID, user: "0", timeout: remaining)
+        return "/proc/#{login.stdout.strip}" if login.success?
+        break unless login.exitstatus == 1
+        sleep 0.05
+      end
+      raise "console login unavailable"
+    end
+
     def login_ended?
       @vm.exec("test", "-d", @login, timeout: 5).exitstatus == 1
     rescue IOError, Timeout::Error => error
@@ -218,15 +237,14 @@ module Unspin
       when "status"
         respond(socket, result(0, status))
       when "exec"
-        command = @vm.exec(*message.fetch("argv"))
+        command = @vm.exec(*message.fetch("argv"), user: message.fetch("user", ""),
+                           stdin: message.fetch("stdin", "").unpack1("m0"))
         respond(socket, result(command.exitstatus || 128 + command.termsig, command.stdout, command.stderr))
       when "provision"
         respond(socket, provision(message.fetch("scripts")))
       when "console"
         raise "console already attached" if @console
-        login = @vm.exec("/bin/sh", "-c", LOGIN_PID, user: "0")
-        raise "console login unavailable" unless login.success?
-        @login = "/proc/#{login.stdout.strip}"
+        @login = console_login
         respond(socket, result)
         socket.write(@pending.split("\n").last.to_s.delete_suffix(PROMPT_QUERY))
         @console = socket

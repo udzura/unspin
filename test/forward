@@ -1,0 +1,44 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "socket"
+require "timeout"
+require_relative "integration"
+
+in_project do
+  ["guest: 0, host: 1000", "guest: 80, host: 65536", "guest: 80, host: '80'",
+   "guest: 80, host: 80; c.vm.network = false",
+   "guest: 80, host: 90; c.vm.forward guest: 81, host: 90"].each do |args|
+    File.write("Unfile", "Unspin.configure { |c| c.vm.forward #{args} }")
+    run "validate", success: false
+  end
+  first = TCPServer.open("127.0.0.1", 0) { |s| s.local_address.ip_port }
+  second = TCPServer.open("127.0.0.1", 0) do |s|
+    port = s.local_address.ip_port
+    File.write("Unfile", <<~RUBY)
+      Unspin.configure do |c|
+        c.vm.forward guest: 9000, host: #{first}
+        c.vm.forward guest: 9001, host: #{port}
+      end
+    RUBY
+    message = run("up", "--quiet", success: false)
+    raise message unless message.include?("127.0.0.1:#{port}")
+    raise "unexpected running VM" unless run("status").strip == "stopped"
+    port
+  end
+  run "up", "--quiet"
+  [first, second].each_with_index do |host, i|
+    port = 9000 + i
+    run "exec", "sh", "-c", "nc -lk -p #{port} -e /bin/cat </dev/null >/dev/null 2>&1 &"
+    Timeout.timeout(20) do
+      sleep 0.1 until run("exec", "netstat", "-lnt").include?(":#{port} ")
+      TCPSocket.open("127.0.0.1", host) do |client|
+        client.write("test #{i}\n")
+        raise "no response" unless client.gets == "test #{i}\n"
+      end
+    end
+  end
+  run "halt"
+  [first, second].each { |port| TCPServer.open("127.0.0.1", port, &:close) }
+end
+puts "TCP forwarding, configuration errors, port conflict and cleanup OK"
