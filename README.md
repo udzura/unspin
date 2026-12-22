@@ -139,6 +139,22 @@ end
   Check `.unspin/host.log` for startup errors. Keep this directory out of git.
   Halt the VM before moving a project or working with its disk.
 
+## Run commands and send input
+
+```sh
+printf 'one\ntwo\n' | unspin exec -i wc -l
+unspin exec --user root id -u
+unspin sudo id -u
+unspin sudo -i sh -eu < setup.sh
+```
+
+`exec` defaults to the Alpine user. Pass `--user NAME` or `--user UID` to
+select another guest account. `sudo` is shorthand for `exec --user root`
+and only changes the guest identity. Options precede the command. Use `--`
+to end option parsing. Arguments are literal. Standard input defaults to
+empty. With `-i`, the CLI reads bytes through EOF before sending the request.
+Input and output are buffered. Use `console` for interactive programs.
+
 ## Inspect the VM
 
 - `unspin logs` prints the full guest log of the last boot, even after halt.

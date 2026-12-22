@@ -221,7 +221,8 @@ module Unspin
       when "status"
         respond(socket, result(0, status))
       when "exec"
-        command = @vm.exec(*message.fetch("argv"), stdin: message.fetch("stdin", "").unpack1("m0"))
+        command = @vm.exec(*message.fetch("argv"), user: message.fetch("user", ""),
+                           stdin: message.fetch("stdin", "").unpack1("m0"))
         respond(socket, result(command.exitstatus || 128 + command.termsig, command.stdout, command.stderr))
       when "provision"
         respond(socket, provision(message.fetch("scripts")))

@@ -26,7 +26,9 @@ module Unspin
         status          Show the state of this directory's VM
         console         Enter the guest shell (exit logs out, Ctrl+] detaches)
         cp SRC DST      Copy one file (prefix the guest path with :/)
-        exec CMD ...    Run an argument vector in the guest over vsock
+        exec [-i] [--user USER] [--] CMD ...    Run a guest command over vsock
+        sudo [-i] [--] CMD ...                 Run as guest root
+                          -i forwards stdin through EOF
         provision       Run this Unfile's provisioners again
         halt, stop      Sync the guest and power it down
     TEXT
@@ -37,7 +39,7 @@ module Unspin
       force = command == "destroy" && args.first == "--force"
       host_log = command == "logs" && args.first == "--host"
       args.shift if quiet || force || host_log
-      if !%w[exec cp].include?(command) && !args.empty?
+      if !%w[exec sudo cp].include?(command) && !args.empty?
         raise ArgumentError, "unexpected arguments. See unspin --help"
       end
       case command
@@ -68,7 +70,7 @@ module Unspin
         return start(quiet, restart: command == "restart")
       when "destroy"
         return destroy(force)
-      when "status", "console", "exec", "cp", "provision", "halt", "stop"
+      when "status", "console", "exec", "sudo", "cp", "provision", "halt", "stop"
         command = "halt" if command == "stop"
         return client(command, args)
       else
@@ -194,20 +196,48 @@ module Unspin
       0
     end
 
+    def exec_options(args, sudo:)
+      user = sudo ? "root" : nil
+      input = false
+      while args.first&.start_with?("-")
+        flag = args.shift
+        case flag
+        when "--"
+          break
+        when "-i"
+          input = true
+        when "--user", /\A--user=/
+          raise ArgumentError, "user already specified" if user
+          user = flag == "--user" ? args.shift : flag.delete_prefix("--user=")
+          if !user || user.empty? || user.start_with?("-")
+            raise ArgumentError, "expected a user name or UID after --user"
+          end
+        else
+          raise ArgumentError, "unknown exec option #{flag}. Use -- before the command"
+        end
+      end
+      raise ArgumentError, "usage: unspin exec [-i] [--user USER] CMD [ARG...]" if args.empty?
+      options = {"argv" => args, "user" => user == "root" ? "0" : user.to_s}
+      # Read before connecting so a slow producer never blocks the daemon's
+      # control socket. kwtty pipes carry a finite, binary input and EOF.
+      options["stdin"] = [STDIN.binmode.read].pack("m0") if input
+      options
+    end
+
     def client(command, args)
       return stopped(command) unless File.exist?(STATE)
       state_directory
+      return stopped(command) unless File.socket?(SOCKET)
+      options = {}
+      if command == "exec" || command == "sudo"
+        options = exec_options(args, sudo: command == "sudo")
+        command = "exec"
+      elsif command == "provision"
+        options["scripts"] = Unspin.read_config.fetch("scripts")
+      end
       socket = connect
       return stopped(command) unless socket
       return copy(socket, args) if command == "cp"
-      options = {}
-      if command == "provision"
-        options["scripts"] = Unspin.read_config.fetch("scripts")
-      elsif command == "exec"
-        args.shift if args[0] == "--"
-        raise ArgumentError, "usage: unspin exec CMD [ARG...]" if args.empty?
-        options["argv"] = args
-      end
       request(socket, command, options)
     ensure
       socket&.close

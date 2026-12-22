@@ -38,6 +38,7 @@ jobs:
           test/forward
           test/management
           test/diagnostics
+          test/exec
       - uses: actions/upload-artifact@v4
         with:
           name: unspin-macos-arm64
