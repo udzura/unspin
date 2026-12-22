@@ -9,5 +9,5 @@ requested = "v1.5.0-rc2"
 [lock.wardite-unkernel]
 version = "0.2.0"
 git = "https://github.com/udzura/wardite-unkernel.git"
-ref = "f21fab96421887db3bb704877efa87573d39b31c"
-requested = "codex/fluxpinel-share"
+ref = "d4cd70299ad2467070d5ca2ca5e9adfeca949da7"
+requested = "codex/loopback-forward"

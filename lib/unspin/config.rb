@@ -2,19 +2,36 @@
 
 module Unspin
   class Config
-    attr_accessor :image, :name, :persistent, :network
+    attr_accessor :image, :name, :persistent
     attr_reader :scripts
 
     def initialize
       @image = "alpine"
       @name = "unspin"
       @persistent = true
-      @network = false
+      @forwards = {}
       @scripts = []
     end
 
     def vm
       self
+    end
+
+    def network=(value)
+      raise ArgumentError, "network must be true or false" unless value == true || value == false
+      @network = value
+    end
+
+    def network
+      @network.nil? ? !@forwards.empty? : @network
+    end
+
+    def forward(guest:, host:)
+      unless [host, guest].all? { |port| port.is_a?(Integer) && port.between?(1, 65_535) }
+        raise ArgumentError, "expected TCP ports from 1 to 65535"
+      end
+      raise ArgumentError, "duplicate host port #{host}" if @forwards.key?(host)
+      @forwards[host] = guest
     end
 
     def share(host, guest = "/mnt/host", readonly: true)
@@ -48,9 +65,10 @@ module Unspin
         raise ArgumentError, "expected a hostname of 1 to 63 letters, digits or hyphens"
       end
       raise ArgumentError, "persistent must be true or false" unless persistent == true || persistent == false
-      raise ArgumentError, "network must be true or false" unless network == true || network == false
+      raise ArgumentError, "cannot forward ports with network disabled" if !network && !@forwards.empty?
       {"name" => name, "image" => image, "persistent" => persistent,
-       "network" => network, "scripts" => scripts, "share" => @share,
+       "network" => network, "forwards" => @forwards.to_a,
+       "scripts" => scripts, "share" => @share,
        "share_target" => @share_target}
     end
   end

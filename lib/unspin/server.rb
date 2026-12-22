@@ -85,7 +85,8 @@ module Unspin
           host_command: [VM::BINARY, kernel, VM::ALPINE],
           data: @config["persistent"] ? File.join(STATE, "data.ext4") : nil,
           share: @config["share"], share_target: @config["share_target"],
-          net: @config.fetch("network"), console_io: slave, log: STDERR, timeout: 180
+          net: @config.fetch("network"), forwards: @config.fetch("forwards").to_h,
+          console_io: slave, log: STDERR, timeout: 180
         )
       ensure
         signal.close

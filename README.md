@@ -7,7 +7,7 @@ console, run commands over vsock and shut it down from the same directory.
 
 [Fluxpinel](https://github.com/matz/spinel/tree/2fd3bb6c2de760604359e48ec71d78b7be4b95f2/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
-[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/f21fab96421887db3bb704877efa87573d39b31c)
+[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/d4cd70299ad2467070d5ca2ca5e9adfeca949da7)
 and [Wardite](https://github.com/udzura/wardite/tree/v1.5.0-rc2) into one
 native executable. The guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
@@ -150,6 +150,20 @@ The macOS package includes the kwnet helper. For a source build, install
 libslirp 4.9 or later and pkg-config (on macOS, `brew install libslirp pkgconf`)
 before setup, or run `script/build-network` afterwards. Run `test/network`
 to check both the disabled default and the guest DHCP and DNS settings.
+
+### Forward TCP ports
+
+```ruby
+Unspin.configure do |config|
+  config.vm.forward guest: 3000, host: 8080
+end
+```
+
+Connect to `127.0.0.1:8080` on the host. The guest service should listen on
+its Ethernet address or `0.0.0.0:3000`. Forwarding enables IPv4, including
+outgoing connections. An explicit `network = false` conflicts with forwarding.
+Add multiple rules using distinct host ports. A bind error aborts startup and
+releases earlier listeners. Stop and start the VM to change the rules.
 
 ## Share a directory
 

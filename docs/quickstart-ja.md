@@ -63,6 +63,12 @@ unspin status
 別名は無効。ソース版は `brew install libslirp pkgconf` の後に
 `./script/build-network` でヘルパーを用意する。
 
+ホストからゲストの TCP サービスに接続する場合は
+`config.vm.forward guest: 3000, host: 8080` と書く。ゲストで
+`0.0.0.0:3000` に待ち受けると、ホストの `127.0.0.1:8080` から接続できる。
+転送を指定すると外向きの IPv4 通信も有効になる。明示的な `network = false`
+との併用はできない。ホスト側のポートは重複させずに複数指定できる。
+
 ## ディレクトリを読み取り専用で共有する
 
 `config.vm.share "./src", "/mnt/host", readonly: true` と書くと、起動時の
