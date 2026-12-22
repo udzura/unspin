@@ -1,0 +1,26 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "integration"
+
+in_project do
+  run "init"
+  run "up", "--quiet"
+  guest = ':/home/user/a ;$(touch injected) $foo'
+  binary = (0..255).to_a.pack("C*") * 1200
+  File.binwrite("in file", binary)
+  run "cp", "in file", guest
+  run "cp", guest, "out file"
+  raise "corrupt binary" unless File.binread("out file") == binary
+  run "exec", "test", "!", "-e", "injected"
+  run "cp", ":/missing", "out file", success: false
+  raise "truncated destination" unless File.binread("out file") == binary
+  run "cp", "in file", ":/etc/unspin-denied", success: false
+  run "cp", "in file", "out file", success: false
+  run "cp", ":/one", ":/two", success: false
+  File.write("in file", "")
+  run "cp", "in file", guest
+  run "cp", guest, "out file"
+  raise "empty file" unless File.zero?("out file")
+end
+puts "Binary copy, literal paths, empty files and failed transfers OK"

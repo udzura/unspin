@@ -1,0 +1,79 @@
+#!/bin/sh
+# Build the entire host runtime, without any user images or project state.
+set -eu
+cd "$(dirname "$0")/.."
+[ "$(uname -sm)" = 'Darwin arm64' ] || { echo 'Run on macOS arm64' >&2; exit 1; }
+export MACOSX_DEPLOYMENT_TARGET=15.0 CC=/usr/bin/clang
+revision=2fd3bb6c2de760604359e48ec71d78b7be4b95f2
+jobs=${JOBS:-4}
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+src=${SPINEL_DIR:-"$stage/spinel"}
+if [ -z "${SPINEL_DIR:-}" ]; then
+  git init -q "$src"
+  git -C "$src" fetch --depth=1 https://github.com/matz/spinel.git "$revision"
+  git -C "$src" checkout -q --detach FETCH_HEAD
+fi
+src=$(cd "$src" && pwd)
+[ "$(git -C "$src" rev-parse HEAD)" = "$revision" ] || { echo "Expected Spinel $revision" >&2; exit 1; }
+git -C "$src" diff --quiet HEAD -- || { echo "Expected an unmodified Spinel" >&2; exit 1; }
+make -C "$src" deps
+make -C "$src" -j"$jobs"
+# Build the interpreter for setup and the source-tree cache tests only.
+make -C "$src/fluxpinel" -j"$jobs" EMBED=1 IRB_LIBS_DIR="$stage/no-irb" all
+mkdir -p "$stage/tools"
+ln -s "$src/fluxpinel/build/fluxpinel" "$stage/tools/fluxpinel"
+export PATH="$stage/tools:$src/bin:$PATH"
+pkg-config --exists 'slirp >= 4.9' || { echo 'Install libslirp >= 4.9 and pkgconf' >&2; exit 1; }
+./setup
+ruby test/prepare.rb
+version=$(./unspin --version | awk '{print $2}')
+tag=v$version
+name=unspin-$tag-macos-arm64
+out="$stage/$name"
+pkg=wardite-unkernel-0.3.0
+app="$stage/app"
+mkdir -p "$out/bin" "$out/licenses" "$out/libexec/bin" "$app/vendor/packages/$pkg"
+cp -R lib "$app/"
+cp -R "vendor/packages/$pkg/lib" "$app/vendor/packages/$pkg/"
+# Keep the sample in sync with the source CLI. User Unfiles still use load.
+ruby -e 'puts "module Unspin", "  BUNDLED_UNFILE = #{File.read(ARGV.first).dump}.freeze", "end"' \
+  examples/alpine/Unfile > "$app/main.rb"
+cp unspin "$app/unspin.rb"
+echo 'require_relative "unspin"' >> "$app/main.rb"
+make -C "$src/fluxpinel" -f Makefile -f "$PWD/packaging/unspin.mk" -j"$jobs" \
+  BUILD=build/unspin EMBED=1 EMBED_EXTRA="app=$app" IRB_LIBS_DIR="$stage/no-irb" build/unspin/fluxpinel
+cp "$src/fluxpinel/build/unspin/fluxpinel" "$out/bin/unspin"
+cp build/bin/unspin-vm "vendor/packages/$pkg/build/kwnet" "$out/libexec/bin/"
+cp README.md LICENSE "$out/"
+cp LICENSE "$out/licenses/unspin"
+cp vendor/packages/wardite-1.5.0-rc2/LICENSE "$out/licenses/wardite"
+cp "vendor/packages/$pkg/LICENSE" "$out/licenses/wardite-unkernel"
+cp "$src/LICENSE" "$out/licenses/spinel"
+cp "$src/fluxpinel/LICENSE" "$out/licenses/fluxpinel"
+cp "$src/vendor/prism/LICENSE.md" "$out/licenses/prism"
+for license in "$src"/packages/*/LICENSE*; do
+  cp "$license" "$out/licenses/$(basename "$(dirname "$license")")"
+done
+cp spin.lock "$out/licenses/"
+printf 'Spinel and Fluxpinel %s\n' "$revision" > "$out/licenses/toolchain.txt"
+# Smoke test outside the checkout with no tools on PATH.
+mkdir "$stage/test"
+sample="$PWD/examples/alpine/Unfile"
+(
+  cd "$stage/test"
+  export PATH=/usr/bin:/bin
+  "$out/bin/unspin" init
+  cmp "$sample" Unfile
+  "$out/bin/unspin" validate
+  "$out/libexec/bin/unspin-vm" --version
+)
+mkdir -p build/dist
+archive=build/dist/$name.tar.gz
+COPYFILE_DISABLE=1 tar -czf "$archive" -C "$stage" "$name"
+digest=$(shasum -a 256 "$archive" | awk '{print $1}')
+url="https://github.com/udzura/unspin/releases/download/$tag/$name.tar.gz"
+sed -e "s|@URL@|$url|" -e "s|@VERSION@|$version|" -e "s|@SHA256@|$digest|" \
+  packaging/unspin.rb.in > build/dist/unspin.rb
+printf '%s  %s.tar.gz\n' "$digest" "$name" > build/dist/SHA256SUMS
+echo "Wrote $archive, SHA256SUMS and the Homebrew formula in build/dist"

@@ -9,11 +9,43 @@ module Unspin
       @image = "alpine"
       @name = "unspin"
       @persistent = true
+      @forwards = {}
       @scripts = []
     end
 
     def vm
       self
+    end
+
+    def network=(value)
+      raise ArgumentError, "network must be true or false" unless value == true || value == false
+      @network = value
+    end
+
+    def network
+      @network.nil? ? !@forwards.empty? : @network
+    end
+
+    def forward(guest:, host:)
+      unless [host, guest].all? { |port| port.is_a?(Integer) && port.between?(1, 65_535) }
+        raise ArgumentError, "expected TCP ports from 1 to 65535"
+      end
+      raise ArgumentError, "duplicate host port #{host}" if @forwards.key?(host)
+      @forwards[host] = guest
+    end
+
+    def share(host, guest = "/mnt/host", readonly: true)
+      raise ArgumentError, "only one shared directory is supported" if @share
+      raise ArgumentError, "only read-only shares are supported" unless readonly == true
+      unless host.is_a?(String) && !host.empty? && File.directory?(host) && !File.symlink?(host)
+        raise ArgumentError, "expected an existing host directory"
+      end
+      unless guest.is_a?(String) && guest.start_with?("/") && !guest.include?("\0") &&
+             (guest.split("/", -1).drop(1) & ["", ".", ".."]).empty?
+        raise ArgumentError, "expected an absolute guest directory"
+      end
+      @share = File.expand_path(host)
+      @share_target = guest
     end
 
     def provision(kind, inline: nil, path: nil, privileged: true)
@@ -33,7 +65,11 @@ module Unspin
         raise ArgumentError, "expected a hostname of 1 to 63 letters, digits or hyphens"
       end
       raise ArgumentError, "persistent must be true or false" unless persistent == true || persistent == false
-      {"name" => name, "image" => image, "persistent" => persistent, "scripts" => scripts}
+      raise ArgumentError, "cannot forward ports with network disabled" if !network && !@forwards.empty?
+      {"name" => name, "image" => image, "persistent" => persistent,
+       "network" => network, "forwards" => @forwards.to_a,
+       "scripts" => scripts, "share" => @share,
+       "share_target" => @share_target}
     end
   end
 
