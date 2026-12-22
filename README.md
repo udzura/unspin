@@ -139,6 +139,15 @@ end
   Check `.unspin/host.log` for startup errors. Keep this directory out of git.
   Halt the VM before moving a project or working with its disk.
 
+## Inspect the VM
+
+- `unspin logs` prints the full guest log of the last boot, even after halt.
+  Use `unspin logs --host` for controller diagnostics across boots.
+- `unspin doctor` checks the runtime, native helpers and cached checksums
+  offline. Missing initial downloads are informational. A failed check
+  returns a nonzero status. The command never evaluates the Unfile or
+  starts a VM. Run `unspin prepare` to fetch or repair images.
+
 ## Restart or remove a project VM
 
 `unspin restart` reads and validates the current Unfile, then syncs, stops

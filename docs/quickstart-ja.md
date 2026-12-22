@@ -55,6 +55,13 @@ unspin status
 
 最後に `stopped` と表示される。`stop` でも停止できる。ホスト側の診断ログは `.unspin/host.log` に残る。
 
+## ログと診断
+
+停止中でも `unspin logs` で直近の起動ログを、`unspin logs --host` で
+管理プロセスの診断ログを確認できる。`unspin doctor` は Unfile を評価せずに
+インストールとキャッシュをオフラインで確認する。取得前のイメージは案内のみで、
+破損時はエラーになる。`unspin prepare` で再取得・再生成できる。
+
 ## 再起動と削除
 
 `unspin restart` で Unfile を読み直し、ディスクを保持して再起動する。

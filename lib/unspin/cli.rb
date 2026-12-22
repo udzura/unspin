@@ -21,6 +21,8 @@ module Unspin
         up [--quiet]    Boot and provision Alpine (--quiet silences successful runs)
         restart [--quiet]   Reload the Unfile and reboot, preserving the disk
         destroy [--force]   Stop the VM and delete this project's disk and logs
+        logs [--host]   Print the last boot log or the host diagnostics
+        doctor          Check the installation and cached images offline
         status          Show the state of this directory's VM
         console         Enter the guest shell (exit logs out, Ctrl+] detaches)
         cp SRC DST      Copy one file (prefix the guest path with :/)
@@ -33,7 +35,8 @@ module Unspin
       command = args.shift
       quiet = %w[up restart].include?(command) && args.first == "--quiet"
       force = command == "destroy" && args.first == "--force"
-      args.shift if quiet || force
+      host_log = command == "logs" && args.first == "--host"
+      args.shift if quiet || force || host_log
       if !%w[exec cp].include?(command) && !args.empty?
         raise ArgumentError, "unexpected arguments. See unspin --help"
       end
@@ -50,6 +53,11 @@ module Unspin
       when "validate"
         config = Unspin.read_config
         puts "Valid Unfile (#{config['image']}, #{config['scripts'].size} provisioners)"
+      when "doctor"
+        require_relative "doctor"
+        return Doctor.new.run
+      when "logs"
+        return logs(host_log ? LOG : BOOT_LOG)
       when "prepare"
         path = VM.prepare { |message| warn message }
         puts "Ready to boot with #{path}"
@@ -88,6 +96,21 @@ module Unspin
       unless stat.directory? && stat.uid == Process.uid && (stat.mode & 0o077).zero?
         raise "expected a private .unspin directory owned by the current user (mode 0700)"
       end
+    end
+
+    def logs(path)
+      raise "no log at #{path}. Run unspin up first" unless File.exist?(STATE)
+      state_directory
+      File.open(path, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
+        stat = file.stat
+        raise "expected a private regular log" unless stat.file? && stat.uid == Process.uid && stat.nlink == 1
+        while (chunk = file.read(16_384))
+          STDOUT.write(chunk)
+        end
+      end
+      0
+    rescue Errno::ENOENT
+      raise "no log at #{path}. Run unspin up first"
     end
 
     def start(quiet, restart: false)
