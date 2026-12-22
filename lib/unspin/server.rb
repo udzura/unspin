@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../../vendor/packages/wardite-unkernel-0.2.0/lib/wardite/unkernel"
+require_relative "../../vendor/packages/wardite-unkernel-0.3.0/lib/wardite/unkernel"
 
 module Unspin
   # One daemon owns the serial terminal, the guest, and the vsock endpoints.

@@ -31,7 +31,7 @@ version=$(./unspin --version | awk '{print $2}')
 tag=v$version
 name=unspin-$tag-macos-arm64
 out="$stage/$name"
-pkg=wardite-unkernel-0.2.0
+pkg=wardite-unkernel-0.3.0
 app="$stage/app"
 mkdir -p "$out/bin" "$out/licenses" "$out/libexec/bin" "$app/vendor/packages/$pkg"
 cp -R lib "$app/"

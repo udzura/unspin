@@ -7,7 +7,7 @@ ref = "7e8e6dc81d2eed3fbb6bccbfcbaa0f464c418c8b"
 requested = "v1.5.0-rc2"
 
 [lock.wardite-unkernel]
-version = "0.2.0"
+version = "0.3.0"
 git = "https://github.com/udzura/wardite-unkernel.git"
-ref = "6b1b2c5581cc3d0cbc8b1d91f28170940394ea2c"
-requested = "codex/kwnet-path"
+ref = "e305da036622df3c49033463ddf6be73487f082f"
+requested = "v0.3.0"
