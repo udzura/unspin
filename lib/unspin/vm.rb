@@ -1,17 +1,24 @@
 # frozen_string_literal: true
 
 module Unspin
-  ROOT = File.expand_path("../..", __dir__)
+  # Inside the packaged CLI, __dir__ points into Fluxpinel's virtual file
+  # table. RbConfig.ruby resolves the actual binary, including Homebrew links.
+  BUNDLED = !defined?(Unspin::BUNDLED_UNFILE).nil?
+  COMMAND = BUNDLED ? RbConfig.ruby : File.expand_path("../../unspin", __dir__)
+  ROOT = BUNDLED ? File.expand_path("../libexec", File.dirname(COMMAND)) : File.dirname(COMMAND)
 end
 
 require_relative "images"
 
 module Unspin
   module VM
-    # Release archives put the VM in libexec/bin. Source builds use spin's output directory.
-    installed = File.join(ROOT, "bin/unspin-vm")
-    BINARY = File.file?(installed) ? installed : File.join(ROOT, "build/bin/unspin-vm")
-    KWNET = File.join(ROOT, "vendor/packages/wardite-unkernel-0.2.0/build/kwnet")
+    if BUNDLED
+      BINARY = File.join(ROOT, "bin/unspin-vm")
+      KWNET = File.join(ROOT, "bin/kwnet")
+    else
+      BINARY = File.join(ROOT, "build/bin/unspin-vm")
+      KWNET = File.join(ROOT, "vendor/packages/wardite-unkernel-0.3.0/build/kwnet")
+    end
     WASM = File.join(Images::DIRECTORY, "unkernel.wasm")
     ALPINE = File.join(Images::DIRECTORY, "alpine.erofs")
 
@@ -26,12 +33,14 @@ module Unspin
 
     def self.check_build
       return if File.executable?(BINARY)
-      raise "missing unspin-vm. Reinstall unspin or run ./setup in #{ROOT}"
+      raise "missing unspin-vm. Reinstall unspin" if BUNDLED
+      raise "missing unspin-vm. Run ./setup in #{ROOT}"
     end
 
     def self.check_network
       return if File.executable?(KWNET)
-      raise "missing kwnet. Reinstall unspin or install libslirp and run script/build-network"
+      raise "missing kwnet. Reinstall unspin" if BUNDLED
+      raise "missing kwnet. Install libslirp and run script/build-network"
     end
 
     def self.cache_path

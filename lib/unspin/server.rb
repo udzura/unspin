@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../../vendor/packages/wardite-unkernel-0.2.0/lib/wardite/unkernel"
+require_relative "../../vendor/packages/wardite-unkernel-0.3.0/lib/wardite/unkernel"
 
 module Unspin
   # One daemon owns the serial terminal, the guest, and the vsock endpoints.
@@ -87,6 +87,7 @@ module Unspin
           data: @config["persistent"] ? DISK : nil,
           share: @config["share"], share_target: @config["share_target"],
           net: @config.fetch("network"), forwards: @config.fetch("forwards").to_h,
+          kwnet_path: BUNDLED ? VM::KWNET : nil,
           console_io: slave, log: STDERR, timeout: 180
         )
       ensure

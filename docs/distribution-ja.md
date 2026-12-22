@@ -17,8 +17,19 @@ test/package build/dist/*.tar.gz
 組み込んだ Fluxpinel と VM をビルドする。Git のソースアーカイブは Fluxpinel を
 含まないため、コミットを直接取得する。手元で繰り返すときは同じリビジョンの
 ビルド専用チェックアウトを `SPINEL_DIR` に指定できる。ジョブ数は `JOBS` で指定する
-（既定4、VM のビルドは2）。配布物には CLI、ランタイム、VM、管理用の Ruby コード、
-サンプル、ロックファイルとライセンスを収める。カーネルと Alpine は利用時に取得する。
+（既定4、VM のビルドは2）。配布物には次の実行ファイルと、README、ロックファイル、
+ライセンスを収める。カーネルと Alpine は利用時に取得する。
+
+| パス | 役割 |
+| --- | --- |
+| `bin/unspin` | Fluxpinel、標準ライブラリ、管理用の Ruby コード、サンプル Unfile を内蔵する CLI |
+| `libexec/bin/unspin-vm` | Spinel でコンパイルした VM と WMIR 変換処理 |
+| `libexec/bin/kwnet` | libslirp を使うネットワーク用ヘルパー |
+
+ビルド用の Fluxpinel でソース版を確認した後、`EMBED_EXTRA` と `FX_PROGRAM` を使って
+CLI を作る。利用者が編集する Unfile は実行時に Ruby の `load` で読む。
+管理プロセスは同じ `bin/unspin` を再実行する。Homebrew のリンクを解決した実行ファイルを
+基準に、VM とネットワーク用ヘルパーのパスを決める。
 
 `test/package` は空のホームと読み取り専用のインストール先で、リンク経由の起動、
 初回ダウンロード、プロビジョニング、コマンド実行、停止と再起動を確認する。
