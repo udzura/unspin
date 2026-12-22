@@ -1,0 +1,31 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "integration"
+
+in_project do
+  Dir.mkdir("src dir")
+  bytes = (0..255).to_a.pack("C*") * 1200
+  File.binwrite("src dir/blob", bytes)
+  File.write("secret", "private")
+  File.symlink("../secret", "src dir/link")
+  ['"missing"', '"src dir", "../outside"', '"src dir", readonly: false',
+   '"src dir"; c.vm.share "src dir"'].each do |args|
+    File.write("Unfile", "Unspin.configure { |c| c.vm.share #{args} }")
+    run "validate", success: false
+  end
+  File.write("Unfile", <<~'RUBY')
+    Unspin.configure do |c|
+      c.vm.share "src dir", "/work/source", readonly: true
+      c.vm.provision :shell, inline: "test -f /work/source/blob && ! touch /work/source/forbidden"
+    end
+  RUBY
+  run "up", "--quiet"
+  raise "host link" unless run("exec", "ls", "/work/source").strip == "blob"
+  raise "binary read" unless run("exec", "cat", "/work/source/blob").b == bytes
+  run "exec", "cat", "/work/source/link", success: false
+  run "exec", "touch", "/work/source/x", success: false
+  File.write("src dir/new", "hello")
+  raise "live lookup" unless run("exec", "cat", "/work/source/new") == "hello"
+end
+puts "Read-only 9P, provisioning, multi-packet read and host changes OK"

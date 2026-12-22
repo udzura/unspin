@@ -1,0 +1,34 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "integration"
+
+def invoke(*args, input: "", code: 0, error: "")
+  out, err, status = Open3.capture3(CLI, *args, stdin_data: input, binmode: true)
+  unless status.exitstatus == code && err == error
+    raise "#{args.inspect} #{status}: #{out.bytesize} bytes, stderr=#{err.inspect}"
+  end
+  out
+end
+
+in_project do
+  run "init"
+  run "up", "--quiet"
+  bytes = (0..255).to_a.pack("C*") * 1200
+  raise "unwanted stdin" unless invoke("exec", "cat", input: "ignored").empty?
+  raise "binary stdin" unless invoke("exec", "-i", "cat", input: bytes) == bytes
+  raise "empty stdin" unless invoke("exec", "-i", "cat").empty?
+  raise "default user" unless invoke("exec", "id", "-u") == "1000\n"
+  [%w[sudo], %w[exec --user root], %w[exec --user=0]].each do |prefix|
+    raise "root" unless invoke(*prefix, "id", "-u") == "0\n"
+    script = 'cat; echo warning >&2; exit 13'
+    out = invoke(*prefix, "-i", "--", "sh", "-c", script, input: "from host", code: 13, error: "warning\n")
+    raise "stdin or status" unless out == "from host"
+  end
+  raise "guest account" unless invoke("exec", "--user", "user", "id", "-u") == "1000\n"
+  raise "literal argument" unless invoke("exec", "printf", "%s", "--user=root") == "--user=root"
+  [%w[sudo --user user id], %w[exec -i], %w[exec --user], %w[exec --unknown id]].each do |args|
+    run(*args, success: false)
+  end
+end
+puts "Piped input, binary round trip, guest users, sudo and exit codes OK"

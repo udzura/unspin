@@ -1,0 +1,16 @@
+#!/bin/sh
+# Build ahead of time so the device also works in a read-only installation.
+set -eu
+cd "$(dirname "$0")/.."
+pkg=vendor/packages/wardite-unkernel-0.3.0
+mkdir -p "$pkg/build"
+flags=$(pkg-config --cflags --libs 'slirp >= 4.9')
+tmp=$(mktemp "$pkg/build/kwnet.XXXXXXXX")
+trap 'rm -f "$tmp"' EXIT
+case $(uname -s) in
+  Darwin) flags="$flags -Wl,-dead_strip_dylibs" ;;
+esac
+# pkg-config returns separate compiler arguments.
+"${CC:-cc}" -O2 -Wall "$pkg/native/kwnet.c" $flags -o "$tmp"
+chmod 755 "$tmp"
+mv "$tmp" "$pkg/build/kwnet"
