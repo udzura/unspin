@@ -8,7 +8,7 @@ console, run commands over vsock and shut it down from the same directory.
 [Fluxpinel](https://github.com/matz/spinel/tree/2fd3bb6c2de760604359e48ec71d78b7be4b95f2/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
 [wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/v0.2.0)
-and [Wardite](https://github.com/udzura/wardite/tree/4dadca21c48ad0d9d88dee5ce65198b62100bccd) into one
+and [Wardite](https://github.com/udzura/wardite/tree/v1.5.0-rc2) into one
 native executable. The guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
 Wasm kernel. Commands use kwtty on vsock port 1022, so provisioning works
@@ -43,10 +43,9 @@ Alpine image, then compiles `build/bin/unspin-vm`. Rerun setup after an
 upgrade with the guest stopped. Keep both PATH entries in new shells.
 Neither the CLI nor the running VM needs a separate CRuby install.
 
-This branch pins [Wardite #134](https://github.com/udzura/wardite/pull/134)
-in `spin.lock`. The VM still reports `1.5.0-rc1`. After setup, check the
-vendored revision with `cat vendor/packages/wardite-1.5.0-rc1/.spin-sha`.
-It should start with `4dadca2`.
+After setup, `build/bin/unspin-vm --version` should report Wardite
+`1.5.0-rc2`. The next `unspin up` rebuilds the prepared kernel if the VM
+executable changed.
 
 ## Prepare the kernel
 

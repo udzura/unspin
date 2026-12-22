@@ -2,7 +2,7 @@
 
 [README の手順](../README.md#setup) で Spinel、Fluxpinel と `unspin` をビルドする。起動に使うのは `spin` がビルドした VM と `fluxpinel`。ゲストの設定は、作業ディレクトリの `Unfile` に Ruby で書く。
 
-このブランチでは [Wardite #134](https://github.com/udzura/wardite/pull/134) の `4dadca2` を `spin.lock` に固定している。既存環境ではゲストを停止し、リポジトリのルートで `./setup` を再実行する。表示上のバージョンは `1.5.0-rc1` のままなので、`cat vendor/packages/wardite-1.5.0-rc1/.spin-sha` でコミットを確認できる。
+既存環境ではゲストを停止し、リポジトリのルートで `./setup` を再実行する。`build/bin/unspin-vm --version` で [Wardite 1.5.0-rc2](https://github.com/udzura/wardite/releases/tag/v1.5.0-rc2) が表示されることを確認できる。VM 実行ファイルが変わると、次回の `unspin up` でカーネルを再変換する。
 
 ## 付属の例を試す
 
