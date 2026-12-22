@@ -8,8 +8,6 @@ module Unspin
     def run
       Process.setsid
       File.umask(0o077)
-      ENV["SPINEL_WORKERS"] ||= "2"
-      ENV["WARDITE_MIR_WORKERS"] ||= "1"
       @config = JSON.parse(STDIN.gets)
       @lock = File.open(File.join(STATE, "lock"), File::RDWR | File::CREAT | File::NOFOLLOW, 0o600)
       raise "another VM is starting or running" unless @lock.flock(File::LOCK_EX | File::LOCK_NB)
@@ -49,8 +47,9 @@ module Unspin
       name = @config.fetch("name")
       BootLog.record(File.join(STATE, "boot.log"), name) do |log|
         @boot_log = log
-        progress("Loading unkernel.wasm and alpine.erofs\n")
-        boot
+        kernel = VM.prepare { |message| progress("#{message}\n") }
+        progress("Loading unkernel.wmir and alpine.erofs\n")
+        boot(kernel)
         progress("Setting hostname to #{name}\n")
         hostname = @vm.exec("hostname", name, user: "0")
         raise "setting hostname: #{hostname.stderr}" unless hostname.success?
@@ -66,7 +65,7 @@ module Unspin
       STDOUT.flush
     end
 
-    def boot
+    def boot(kernel)
       @serial, slave = UNIXSocket.pair
       @pending = "".b
       # Unkernel.boot waits for the first prompt. Drain the serial port as it
@@ -83,7 +82,7 @@ module Unspin
       end
       begin
         @vm = Wardite::Unkernel.boot(
-          host_command: %w[bin/unspin-vm images/unkernel.wasm images/alpine.erofs].map { |path| File.join(ROOT, "build", path) },
+          host_command: [VM::BINARY, kernel, VM::ALPINE],
           data: @config["persistent"] ? File.join(STATE, "data.ext4") : nil,
           console_io: slave, log: STDERR, timeout: 180
         )

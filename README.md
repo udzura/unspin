@@ -48,9 +48,21 @@ in `spin.lock`. The VM still reports `1.5.0-rc1`. After setup, check the
 vendored revision with `cat vendor/packages/wardite-1.5.0-rc1/.spin-sha`.
 It should start with `4dadca2`.
 
+## Prepare the kernel
+
+The first `unspin up` compiles the kernel automatically. To do that work
+ahead of time, run `unspin prepare` after setup from any directory. It
+needs no Unfile and starts no guest.
+
+All projects using this installation share `build/images/unkernel.wmir`.
+Both commands reuse it while the kernel, VM executable and prepared file
+match their recorded SHA-256 digests. A missing, stale or damaged file is
+rebuilt on the next boot or `prepare`. The VM executable includes the
+compiler, so the same Wardite build prepares and runs the kernel.
+
 ## First boot
 
-Run every command from the directory containing your Unfile. Only use
+Run project commands from the directory containing your Unfile. Only use
 projects you trust. The Unfile executes Ruby on your **host**, including
 when you run `validate`. Provisioning scripts execute in the **guest**.
 
@@ -119,14 +131,17 @@ end
 
 ## Development
 
-Run `ruby test/boot_log.rb` to check terminal rendering. After setup, run
+Run `ruby test/boot_log.rb` to check terminal rendering and
+`ruby test/prepare.rb` to check shared kernel preparation. After setup, run
 `./test/lifecycle` with Ruby 4.0 for the test driver. It boots real guests
 in a temporary directory and checks boot logs, quiet mode, logout,
 detachment, binary output, exit status, persistence and provisioning failures. The runtime still uses Fluxpinel and Spinel.
 
 On macOS, run `ruby benchmark/alpine.rb` after setup to measure boot,
 VM memory and guest commands. Each run uses a temporary project with
-a fresh disk and prints one JSON record. See the
+a fresh disk and prints one JSON record. `prepared_on_up` indicates whether
+`up_ms` includes compilation. Run `./unspin prepare` first to measure only
+boots with a prepared kernel. See the
 [measurements and comparison procedure](docs/wardite-alpine-ja.md).
 
 The code is licensed under [Apache-2.0](LICENSE). Dependencies and downloaded

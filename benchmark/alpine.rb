@@ -88,8 +88,17 @@ class AlpineBenchmark
           pid = vm_pid
           result[:ready_mib], result[:boot_peak_mib] = memory(pid)
           trace = File.read(".unspin/host.log")
-          result[:load_ms] = (Float(trace[/load_from_buffer: ([\d.]+)/, 1]) * 1000).round(3)
-          result[:translate_ms] = (Float(trace[/semantic MIR translation: ([\d.]+)/, 1]) * 1000).round(3)
+          # Automatic preparation and the VM both write to the host log.
+          # Count only the VM's load here, keeping preparation in up_ms.
+          loads = trace.scan(/load_from_buffer: ([\d.]+)/).flatten
+          result[:load_ms] = (Float(loads.fetch(-1)) * 1000).round(3)
+          if trace.include?("WMIR mapped:")
+            result[:kernel] = "wmir"
+            result[:prepared_on_up] = loads.size > 1
+          else
+            result[:kernel] = "wasm"
+            result[:translate_ms] = (Float(trace[/semantic MIR translation: ([\d.]+)/, 1]) * 1000).round(3)
+          end
           cpu = cpu_seconds(pid)
           before = now
           sleep 2
