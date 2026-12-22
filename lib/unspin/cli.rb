@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 require_relative "boot_log"
+require_relative "vm"
 
 module Unspin
-  ROOT = File.expand_path("../..", __dir__)
   STATE = ".unspin"
   SOCKET = ".unspin/control.sock"
   LOG = ".unspin/host.log"
@@ -14,6 +14,7 @@ module Unspin
       Usage: unspin COMMAND
         init            Write a sample Unfile in the current directory
         validate        Evaluate the trusted Unfile and check the configuration
+        prepare         Prepare the shared Alpine kernel without starting a VM
         up [--quiet]    Boot and provision Alpine (--quiet silences successful runs)
         status          Show the state of this directory's VM
         console         Enter the guest shell (exit logs out, Ctrl+] detaches)
@@ -42,6 +43,9 @@ module Unspin
       when "validate"
         config = Unspin.read_config
         puts "Valid Unfile (#{config['image']}, #{config['scripts'].size} provisioners)"
+      when "prepare"
+        path = VM.prepare { |message| warn message }
+        puts "Ready to boot with #{path}"
       when "__serve"
         require_relative "server"
         return Server.new.run
@@ -82,12 +86,10 @@ module Unspin
       if (socket = connect)
         return request(socket, "status", {}, quiet: quiet)
       end
-      unless File.executable?(File.join(ROOT, "build/bin/unspin-vm"))
-        raise "the VM is not built. Run ./setup in #{ROOT}"
-      end
+      VM.check_build
       local, remote = UNIXSocket.pair
       log = File.open(LOG, File::WRONLY | File::CREAT | File::APPEND | File::NOFOLLOW, 0o600)
-      pid = Process.spawn(File.join(ROOT, "unspin"), "__serve", in: remote, out: remote, err: log)
+      pid = Process.spawn(VM.environment, File.join(ROOT, "unspin"), "__serve", in: remote, out: remote, err: log)
       remote.close
       log.close
       warn BootLog.heading(config.fetch("name")) unless quiet

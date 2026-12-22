@@ -37,6 +37,7 @@ Dir.mktmpdir("unspin") do |project|
     run "validate", code: 1
     run "status", match: /stopped/
     run "init"
+    run "prepare", "--unknown", code: 1, match: /unexpected arguments/
     run "up", "--unknown", code: 1, match: /unexpected arguments/
     run "status", "--quiet", code: 1, match: /unexpected arguments/
     example = File.read("Unfile")
@@ -51,11 +52,15 @@ Dir.mktmpdir("unspin") do |project|
       run "up" do |out, err|
         raise "unexpected stdout" unless out == "Hello from vsock!\nrunning: alpine-demo (alpine)\n"
         raise "missing kernel log" unless err.include?("Linux version") && err.include?("Welcome to Alpine")
+        raise "missing prepared kernel" unless err.include?("Loading unkernel.wmir and alpine.erofs")
         raise "missing provisioning log" unless err.include?("Running provisioner 1/1")
         raise "raw serial control bytes" if err.match?(/[\r\e]/)
         raise "incomplete boot log" unless File.read(boot_log) == err
       end
       first_boot = File.read(boot_log)
+      run "prepare", match: /unkernel\.wmir/ do |_, err|
+        raise "rebuilt an active image" if err.include?("Preparing")
+      end
       run "up", match: /running: alpine-demo/ do |_, err|
         raise "replayed boot log" unless err.empty?
       end
@@ -112,6 +117,7 @@ Dir.mktmpdir("unspin") do |project|
         raise "noisy startup" unless out.empty? && err.empty?
       end
       second_boot = File.read(boot_log)
+      raise "regenerated kernel on restart" if second_boot.include?("Preparing unkernel.wmir")
       raise "missing quiet boot" unless second_boot.include?("Linux version") && second_boot.include?("Running provisioner 2/2")
       raise "previous boot retained" if second_boot.include?("Setting hostname to alpine-demo")
       raise "lost data" unless run("exec", "cat", "/home/user/rebooted") == "saved\n"

@@ -2,9 +2,11 @@
 
 [README の手順](../README.md#setup) で Spinel、Fluxpinel と `unspin` をビルドする。起動に使うのは `spin` がビルドした VM と `fluxpinel`。ゲストの設定は、作業ディレクトリの `Unfile` に Ruby で書く。
 
+このブランチでは [Wardite #134](https://github.com/udzura/wardite/pull/134) の `4dadca2` を `spin.lock` に固定している。既存環境ではゲストを停止し、リポジトリのルートで `./setup` を再実行する。表示上のバージョンは `1.5.0-rc1` のままなので、`cat vendor/packages/wardite-1.5.0-rc1/.spin-sha` でコミットを確認できる。
+
 ## 付属の例を試す
 
-リポジトリ直下で以下を実行する。
+リポジトリ直下で以下を実行する。初回の `unspin up` でカーネルを自動変換する。
 
 ```sh
 ./setup
@@ -16,6 +18,10 @@ unspin up
 unspin exec hostname
 unspin console
 ```
+
+起動前に変換を済ませたい場合は、セットアップ後に任意のディレクトリで `unspin prepare` を実行する。`Unfile` は不要で、ゲストは起動しない。変換には `unspin-vm` に組み込まれた Wardite を使う。
+
+変換結果は unspin のインストール先の `build/images/unkernel.wmir` に保存され、すべてのプロジェクトで共有される。`prepare` と `up` はカーネル、VM 実行ファイル、変換結果の SHA-256 を確認し、変更や欠損があれば作り直す。起動中のゲストに再度 `up` を実行すると、従来どおり状態だけを表示する。
 
 `up` がゲストを起動し、vsock でシェルスクリプトを送る。端末では起動ログの直近5行をシアンで表示する。`NO_COLOR=1 unspin up` で色を消せる。
 

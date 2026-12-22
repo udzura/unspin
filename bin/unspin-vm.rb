@@ -6,6 +6,16 @@ if ARGV[0] == "--version"
   puts "wardite-unkernel #{Wardite::Unkernel::VERSION} / Wardite #{Wardite::VERSION}"
   exit 0
 end
+
+# Compile with the same Wardite runtime and optimization defaults as the guest.
+if ARGV[0] == "--compile-wmir"
+  abort "usage: unspin-vm --compile-wmir INPUT.wasm OUTPUT.wmir" unless ARGV.size == 3
+  File.open(ARGV.fetch(1), "rb") do |file|
+    Wardite::BinaryLoader.load_from_buffer(file, emit_wmir: ARGV.fetch(2))
+  end
+  exit 0
+end
+
 abort "start the VM with unspin up" unless ARGV.size == 2 && ENV["WARDITE_UNKERNEL_EXEC"] == "1"
 
 host = Wardite::Unkernel::Host.new(
