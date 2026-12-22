@@ -7,7 +7,7 @@ console, run commands over vsock and shut it down from the same directory.
 
 [Fluxpinel](https://github.com/matz/spinel/tree/2fd3bb6c2de760604359e48ec71d78b7be4b95f2/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
-[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/d4cd70299ad2467070d5ca2ca5e9adfeca949da7)
+[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/v0.3.0)
 and [Wardite](https://github.com/udzura/wardite/tree/v1.5.0-rc2) into one
 native executable. The guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
@@ -17,9 +17,12 @@ without SSH or a guest network.
 ## Install a macOS arm64 package
 
 With Homebrew libffi, libslirp and openssl@3 installed, extract the release archive and
-add its `bin` directory to PATH. Keep `libexec` next to `bin`. The archive
-includes the CLI interpreter and native VM. Skip the source build below and
-continue at [First boot](#first-boot). See the [build and Homebrew release
+add its `bin` directory to PATH. Keep `libexec` next to `bin`.
+`bin/unspin` embeds Fluxpinel, the Ruby controller and the example Unfile.
+It resolves `libexec/bin/unspin-vm` and `libexec/bin/kwnet` relative to
+the installed executable, including when launched through a symlink.
+The project Unfile is still loaded at runtime.
+Continue at [First boot](#first-boot). See the [build and Homebrew release
 procedure](docs/distribution-ja.md) for packaging and verification.
 
 ## Setup

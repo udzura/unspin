@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../../vendor/packages/wardite-unkernel-0.2.0/lib/wardite/unkernel"
+require_relative "../../vendor/packages/wardite-unkernel-0.3.0/lib/wardite/unkernel"
 
 module Unspin
   # One daemon owns the serial terminal, the guest, and the vsock endpoints.
@@ -87,6 +87,7 @@ module Unspin
           data: @config["persistent"] ? DISK : nil,
           share: @config["share"], share_target: @config["share_target"],
           net: @config.fetch("network"), forwards: @config.fetch("forwards").to_h,
+          kwnet_path: BUNDLED ? VM::KWNET : nil,
           console_io: slave, log: STDERR, timeout: 180
         )
       ensure
@@ -195,6 +196,21 @@ module Unspin
       @pending = @pending.byteslice(-4096, 4096) if @pending.bytesize > 4096
     end
 
+    # An old prompt can signal logout before init has attached the next
+    # login to hvc0. Retry only that gap, with one deadline for all probes.
+    def console_login
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+      loop do
+        remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        break unless remaining.positive?
+        login = @vm.exec("/bin/sh", "-c", LOGIN_PID, user: "0", timeout: remaining)
+        return "/proc/#{login.stdout.strip}" if login.success?
+        break unless login.exitstatus == 1
+        sleep 0.05
+      end
+      raise "console login unavailable"
+    end
+
     def login_ended?
       @vm.exec("test", "-d", @login, timeout: 5).exitstatus == 1
     rescue IOError, Timeout::Error => error
@@ -228,9 +244,7 @@ module Unspin
         respond(socket, provision(message.fetch("scripts")))
       when "console"
         raise "console already attached" if @console
-        login = @vm.exec("/bin/sh", "-c", LOGIN_PID, user: "0")
-        raise "console login unavailable" unless login.success?
-        @login = "/proc/#{login.stdout.strip}"
+        @login = console_login
         respond(socket, result)
         socket.write(@pending.split("\n").last.to_s.delete_suffix(PROMPT_QUERY))
         @console = socket

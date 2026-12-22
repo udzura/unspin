@@ -18,15 +18,16 @@ module Unspin
       end
       check("Controller") do
         require_relative "server"
-        require_relative "../../vendor/packages/wardite-unkernel-0.2.0/lib/wardite/unkernel/nine_p"
+        require_relative "../../vendor/packages/wardite-unkernel-0.3.0/lib/wardite/unkernel/nine_p"
         "vsock and 9P loaded"
       end
       check("Downloads") do
         raise "install curl for image downloads" unless system("curl", "--disable", "--version", out: File::NULL, err: File::NULL)
         "curl available"
       end
-      if File.executable?(VM::KWNET)
+      if BUNDLED || File.executable?(VM::KWNET)
         check("Network") do
+          VM.check_network
           # EOF on its frame input exits kwnet without opening a listener.
           raise "cannot run kwnet. Check libslirp" unless system([VM::KWNET, "kwnet"], in: File::NULL)
           "kwnet available"
