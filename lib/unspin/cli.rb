@@ -7,6 +7,9 @@ module Unspin
   STATE = ".unspin"
   SOCKET = ".unspin/control.sock"
   LOG = ".unspin/host.log"
+  LOCK = ".unspin/lock"
+  DISK = ".unspin/data.ext4"
+  BOOT_LOG = ".unspin/boot.log"
   VERSION = "0.1.0"
 
   class CLI
@@ -16,6 +19,8 @@ module Unspin
         validate        Evaluate the trusted Unfile and check the configuration
         prepare         Fetch Alpine and prepare its kernel without starting a VM
         up [--quiet]    Boot and provision Alpine (--quiet silences successful runs)
+        restart [--quiet]   Reload the Unfile and reboot, preserving the disk
+        destroy [--force]   Stop the VM and delete this project's disk and logs
         status          Show the state of this directory's VM
         console         Enter the guest shell (exit logs out, Ctrl+] detaches)
         cp SRC DST      Copy one file (prefix the guest path with :/)
@@ -26,8 +31,9 @@ module Unspin
 
     def run(args)
       command = args.shift
-      quiet = command == "up" && args.first == "--quiet"
-      args.shift if quiet
+      quiet = %w[up restart].include?(command) && args.first == "--quiet"
+      force = command == "destroy" && args.first == "--force"
+      args.shift if quiet || force
       if !%w[exec cp].include?(command) && !args.empty?
         raise ArgumentError, "unexpected arguments. See unspin --help"
       end
@@ -50,8 +56,10 @@ module Unspin
       when "__serve"
         require_relative "server"
         return Server.new.run
-      when "up"
-        return start(quiet)
+      when "up", "restart"
+        return start(quiet, restart: command == "restart")
+      when "destroy"
+        return destroy(force)
       when "status", "console", "exec", "cp", "provision", "halt", "stop"
         command = "halt" if command == "stop"
         return client(command, args)
@@ -64,6 +72,7 @@ module Unspin
     private
 
     def connect
+      raise "invalid control socket" if File.symlink?(SOCKET)
       UNIXSocket.new(SOCKET)
     rescue Errno::ENOENT, Errno::ECONNREFUSED
       nil
@@ -81,14 +90,15 @@ module Unspin
       end
     end
 
-    def start(quiet)
+    def start(quiet, restart: false)
       config = Unspin.read_config
       state_directory
-      if (socket = connect)
+      if !restart && (socket = connect)
         return request(socket, "status", {}, quiet: quiet)
       end
       VM.check_build
       VM.check_network if config.fetch("network")
+      with_stopped_vm {} if restart
       local, remote = UNIXSocket.pair
       log = File.open(LOG, File::WRONLY | File::CREAT | File::APPEND | File::NOFOLLOW, 0o600)
       pid = Process.spawn(VM.environment, File.join(ROOT, "unspin"), "__serve", in: remote, out: remote, err: log)
@@ -104,6 +114,61 @@ module Unspin
       local&.close
       remote&.close
       log&.close
+    end
+
+    # Shutdown acknowledges poweroff before the server unlinks its socket.
+    # Wait for that server to release the same lock used by a cold boot.
+    def with_stopped_vm
+      socket = connect
+      if socket
+        code = request(socket, "halt", {}, quiet: true)
+        raise "failed to halt the VM" unless code.zero?
+      end
+      flags = File::RDWR | File::CREAT | File::NOFOLLOW | File::NONBLOCK
+      File.open(LOCK, flags, 0o600) do |lock|
+        raise "invalid project lock" unless lock.stat.file? && lock.stat.nlink == 1
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+        until lock.flock(File::LOCK_EX | File::LOCK_NB)
+          if !socket || Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+            raise "another VM is starting or running"
+          end
+          sleep 0.02
+        end
+        yield
+      end
+    ensure
+      socket&.close
+    end
+
+    def destroy(force)
+      return 0 unless File.exist?(STATE) || File.symlink?(STATE)
+      state_directory
+      unless force
+        raise "destroy needs confirmation. Pass --force for non-interactive use" unless STDIN.tty?
+        warn "Destroy the VM, disk and logs in #{File.expand_path(STATE)}? Type yes to continue."
+        return 1 unless STDIN.gets&.strip == "yes"
+      end
+      with_stopped_vm do
+        # Never remove the directory recursively. It may contain user files
+        # or even the shared cache when the project is the home directory.
+        files = [DISK, BOOT_LOG, LOG].select { |path| File.exist?(path) || File.symlink?(path) }
+        files.each do |path|
+          stat = File.lstat(path)
+          raise "refusing to remove #{path}" unless stat.file? && stat.uid == Process.uid && stat.nlink == 1
+        end
+        if files.include?(DISK)
+          disk = File.open(DISK, File::RDONLY | File::NOFOLLOW | File::NONBLOCK)
+          raise "disk already in use" unless disk.flock(File::LOCK_EX | File::LOCK_NB)
+        end
+        File.unlink(SOCKET) if File.socket?(SOCKET)
+        files.each { |path| File.unlink(path) }
+        File.unlink(LOCK)
+        Dir.rmdir(STATE) if Dir.empty?(STATE)
+      ensure
+        disk&.close
+      end
+      puts "destroyed"
+      0
     end
 
     def client(command, args)

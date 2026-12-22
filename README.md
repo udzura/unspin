@@ -139,6 +139,17 @@ end
   Check `.unspin/host.log` for startup errors. Keep this directory out of git.
   Halt the VM before moving a project or working with its disk.
 
+## Restart or remove a project VM
+
+`unspin restart` reads and validates the current Unfile, then syncs, stops
+and boots the VM again. It also works when stopped. Add `--quiet` to silence
+a successful restart. The data disk is kept and provisioning runs again.
+
+`unspin destroy` stops the VM and permanently deletes this project's disk
+and logs. Type `yes` to confirm or use `--force` in automation. Back up any
+data you need first. The Unfile, other files and shared images are kept.
+Destroy does not evaluate the Unfile.
+
 ## IPv4 networking
 
 Networking defaults to off. Set `config.vm.network = true` in a trusted

@@ -9,7 +9,8 @@ module Unspin
       Process.setsid
       File.umask(0o077)
       @config = JSON.parse(STDIN.gets)
-      @lock = File.open(File.join(STATE, "lock"), File::RDWR | File::CREAT | File::NOFOLLOW, 0o600)
+      @lock = File.open(LOCK, File::RDWR | File::CREAT | File::NOFOLLOW | File::NONBLOCK, 0o600)
+      raise "invalid project lock" unless @lock.stat.file? && @lock.stat.nlink == 1
       raise "another VM is starting or running" unless @lock.flock(File::LOCK_EX | File::LOCK_NB)
       @locked = true
       File.unlink(SOCKET) if File.socket?(SOCKET)
@@ -45,7 +46,7 @@ module Unspin
 
     def start_guest
       name = @config.fetch("name")
-      BootLog.record(File.join(STATE, "boot.log"), name) do |log|
+      BootLog.record(BOOT_LOG, name) do |log|
         @boot_log = log
         kernel = VM.prepare { |message| progress("#{message}\n") }
         progress("Loading unkernel.wmir and alpine.erofs\n")
@@ -83,7 +84,7 @@ module Unspin
       begin
         @vm = Wardite::Unkernel.boot(
           host_command: [VM::BINARY, kernel, VM::ALPINE],
-          data: @config["persistent"] ? File.join(STATE, "data.ext4") : nil,
+          data: @config["persistent"] ? DISK : nil,
           share: @config["share"], share_target: @config["share_target"],
           net: @config.fetch("network"), forwards: @config.fetch("forwards").to_h,
           console_io: slave, log: STDERR, timeout: 180
