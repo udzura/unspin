@@ -1,3 +1,4 @@
+# -*- mode: ruby -*- vim: ft=ruby
 Unspin.configure do |config|
   config.vm.name = "alpine-demo"
   config.vm.image = "alpine"
