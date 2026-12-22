@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "boot_log"
+
 module Unspin
   ROOT = File.expand_path("../..", __dir__)
   STATE = ".unspin"
@@ -12,9 +14,9 @@ module Unspin
       Usage: unspin COMMAND
         init            Write a sample Unfile in the current directory
         validate        Evaluate the trusted Unfile and check the configuration
-        up              Start Alpine and run provisioners over vsock
+        up [--quiet]    Boot and provision Alpine (--quiet silences successful runs)
         status          Show the state of this directory's VM
-        console         Attach to the guest terminal (Ctrl+] detaches)
+        console         Enter the guest shell (exit logs out, Ctrl+] detaches)
         exec CMD ...    Run an argument vector in the guest over vsock
         provision       Run this Unfile's provisioners again
         halt, stop      Sync the guest and power it down
@@ -22,6 +24,8 @@ module Unspin
 
     def run(args)
       command = args.shift
+      quiet = command == "up" && args.first == "--quiet"
+      args.shift if quiet
       if command != "exec" && !args.empty?
         raise ArgumentError, "unexpected arguments. See unspin --help"
       end
@@ -42,7 +46,7 @@ module Unspin
         require_relative "server"
         return Server.new.run
       when "up"
-        return start
+        return start(quiet)
       when "status", "console", "exec", "provision", "halt", "stop"
         command = "halt" if command == "stop"
         return client(command, args)
@@ -72,11 +76,11 @@ module Unspin
       end
     end
 
-    def start
+    def start(quiet)
       config = Unspin.read_config
       state_directory
       if (socket = connect)
-        return request(socket, "status", {})
+        return request(socket, "status", {}, quiet: quiet)
       end
       unless File.executable?(File.join(ROOT, "build/bin/unspin-vm"))
         raise "the VM is not built. Run ./setup in #{ROOT}"
@@ -86,9 +90,9 @@ module Unspin
       pid = Process.spawn(File.join(ROOT, "unspin"), "__serve", in: remote, out: remote, err: log)
       remote.close
       log.close
-      warn "Starting #{config['name']} (Alpine)..."
+      warn "Starting #{config['name']} (Alpine)..." unless quiet
       local.puts(JSON.generate(config))
-      result = receive(local)
+      result = receive(local, quiet: quiet)
       Process.wait(pid) unless result.zero?
       result
     ensure
@@ -121,26 +125,44 @@ module Unspin
       %w[status halt].include?(command) ? 0 : 1
     end
 
-    def request(socket, command, options)
+    def request(socket, command, options, quiet: false)
       socket.puts(JSON.generate(options.merge("command" => command)))
-      code = receive(socket)
+      code = receive(socket, quiet: quiet)
       return code unless command == "console" && code.zero?
-      warn "Connected. Press Ctrl+] to detach without shutting down."
+      warn "Connected. Type exit to log out or press Ctrl+] to detach."
       if STDIN.tty?
-        STDIN.raw { relay(socket) }
+        detached = STDIN.raw { relay(socket) }
+        # A respawned shell may already have printed its prompt on logout.
+        if STDOUT.tty?
+          STDOUT.write(detached || ENV["TERM"] == "dumb" ? "\n" : "\r\e[2K")
+        end
       else
         relay(socket)
       end
       0
     end
 
-    def receive(socket)
-      line = socket.gets
-      raise "VM disconnected. See #{LOG}" unless line
-      response = JSON.parse(line)
-      STDOUT.write(response.fetch("stdout").unpack1("m0"))
-      STDERR.write(response.fetch("stderr").unpack1("m0"))
-      response.fetch("code")
+    def receive(socket, quiet: false)
+      log = nil
+      loop do
+        line = socket.gets
+        raise "VM disconnected. See #{LOG}" unless line
+        response = JSON.parse(line)
+        if response.key?("boot")
+          unless quiet
+            log ||= BootLog.new(STDERR)
+            log.write(response.fetch("boot").unpack1("m0"))
+          end
+          next
+        end
+        log&.draw
+        code = response.fetch("code")
+        unless quiet && code.zero?
+          STDOUT.write(response.fetch("stdout").unpack1("m0"))
+          STDERR.write(response.fetch("stderr").unpack1("m0"))
+        end
+        return code
+      end
     end
 
     def relay(socket)
@@ -152,7 +174,7 @@ module Unspin
         data = STDIN.readpartial(4096)
         detach = data.b.index("\x1d")
         socket.write(detach ? data.byteslice(0, detach) : data)
-        break if detach
+        return true if detach
       end
     rescue EOFError, Errno::EPIPE, Errno::ECONNRESET
       nil

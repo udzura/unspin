@@ -17,7 +17,9 @@ unspin exec hostname
 unspin console
 ```
 
-`up` がゲストを起動し、vsock でシェルスクリプトを送る。`Hello from vsock!` と表示されたら準備完了。`console` を実行すると、同じゲストのユーザー `user` のシェルに接続する。パスワードの入力は不要。
+`up` がゲストを起動し、vsock でシェルスクリプトを送る。端末では起動ログの直近5行が更新される。全行を保存するには、起動時に `unspin up 2>boot.log` とする。スクリプトの標準出力と起動結果は端末に残る。`unspin up --quiet` は成功時の出力を省き、失敗時には診断メッセージと終了コードを返す。
+
+通常の起動では `Hello from vsock!` と `running: alpine-demo (alpine)` が表示されたら準備完了。`console` を実行すると、同じゲストのユーザー `user` のシェルに接続する。パスワードの入力は不要。
 
 ```sh
 id
@@ -25,7 +27,12 @@ uname -srm
 cat /home/user/welcome.txt
 ```
 
-**Ctrl+]** を押すとゲストを動かしたまま手元の端末に戻れる。次のコマンドはホスト側で実行する。
+ゲストを動かしたまま手元の端末に戻る方法は2つある。
+
+- ログインシェルで `exit` を実行するか、空のプロンプトで **Ctrl+D** を押すとログアウトする。次に `unspin console` を実行すると、新しいシェルに入る。入れ子の `sh` で `exit` を実行した場合は親シェルに戻る。
+- **Ctrl+]** を押すと接続だけ切れる。再接続すると同じシェルで作業を続けられる。
+
+次のコマンドはホスト側で実行する。
 
 ```sh
 unspin status
@@ -34,7 +41,7 @@ unspin halt
 unspin status
 ```
 
-最後に `stopped` と表示される。`stop` でも停止できる。起動中のログは `.unspin/host.log` に残る。
+最後に `stopped` と表示される。`stop` でも停止できる。ホスト側の診断ログは `.unspin/host.log` に残る。
 
 ## 自分の Unfile を書く
 

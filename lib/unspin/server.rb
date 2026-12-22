@@ -15,18 +15,11 @@ module Unspin
       raise "another VM is starting or running" unless @lock.flock(File::LOCK_EX | File::LOCK_NB)
       @locked = true
       File.unlink(SOCKET) if File.socket?(SOCKET)
-      @serial, slave = UNIXSocket.pair
-      @pending = "".b
-      begin
-        @vm = Wardite::Unkernel.boot(
-          host_command: %w[bin/unspin-vm images/unkernel.wasm images/alpine.erofs].map { |path| File.join(ROOT, "build", path) },
-          data: @config["persistent"] ? File.join(STATE, "data.ext4") : nil,
-          console_io: slave, log: STDERR, timeout: 180
-        )
-      ensure
-        slave.close
-      end
-      hostname = @vm.exec("hostname", @config.fetch("name"), user: "0")
+      progress("Loading unkernel.wasm and alpine.erofs\n")
+      boot
+      name = @config.fetch("name")
+      progress("Setting hostname to #{name}\n")
+      hostname = @vm.exec("hostname", name, user: "0")
       raise "setting hostname: #{hostname.stderr}" unless hostname.success?
       initial = provision(@config.fetch("scripts"))
       if initial["code"] != 0
@@ -58,6 +51,40 @@ module Unspin
 
     private
 
+    def progress(bytes)
+      STDOUT.puts(JSON.generate("boot" => [bytes].pack("m0")))
+      STDOUT.flush
+    end
+
+    def boot
+      @serial, slave = UNIXSocket.pair
+      @pending = "".b
+      # Unkernel.boot waits for the first prompt. Drain the serial port as it
+      # boots, then hand it to the normal console loop before sending results.
+      finished, signal = IO.pipe
+      reader = Thread.new do
+        loop do
+          ready = IO.select([@serial, finished]).first
+          break unless ready.include?(@serial)
+          progress(read_serial)
+        end
+      rescue EOFError
+        # A boot failure closes the serial port.
+      end
+      begin
+        @vm = Wardite::Unkernel.boot(
+          host_command: %w[bin/unspin-vm images/unkernel.wasm images/alpine.erofs].map { |path| File.join(ROOT, "build", path) },
+          data: @config["persistent"] ? File.join(STATE, "data.ext4") : nil,
+          console_io: slave, log: STDERR, timeout: 180
+        )
+      ensure
+        signal.close
+        slave.close
+        reader.value
+        finished.close
+      end
+    end
+
     def shutdown
       vm = @vm
       @vm = nil
@@ -84,6 +111,7 @@ module Unspin
       out = "".b
       err = "".b
       scripts.each_with_index do |script, index|
+        progress("Running provisioner #{index + 1}/#{scripts.size}\n") unless @started
         step = @vm.exec("/bin/sh", "-eu", "-s", stdin: script.fetch("script"), user: script.fetch("user"))
         out << step.stdout
         err << step.stderr
@@ -116,13 +144,48 @@ module Unspin
       # The guest powered off on its own console.
     end
 
+    # Alpine init respawns the hvc0 login after logout. Tracking its PID
+    # keeps the console attached when a nested shell exits.
+    LOGIN_PID = <<~'SH'
+      for pid in $(cat /proc/1/task/1/children); do
+        if [ "/proc/$pid/fd/0" -ef /dev/hvc0 ]; then
+          echo "$pid"
+          exit 0
+        fi
+      done
+      exit 1
+    SH
+    PROMPT_QUERY = "\e[6n"
+
     def read_serial
       data = @serial.readpartial(16_384)
+      previous = @pending.bytesize
       @pending << data
-      @pending = @pending.byteslice(-4096, 4096) if @pending.bytesize > 4096
-      @console.write(data) if @console
+      if @console
+        # BusyBox asks for the cursor position at a fresh prompt. Check the
+        # PID at that point, including a query split across serial reads.
+        query = @pending.index(PROMPT_QUERY, [previous - PROMPT_QUERY.size + 1, 0].max)
+        if query && login_ended?
+          # Preserve any final command output bundled with the next prompt.
+          newline = @pending.rindex("\n", query)
+          @console.write(@pending.byteslice(previous..newline)) if newline && newline >= previous
+          detach
+        else
+          @console.write(data)
+        end
+      end
+      data
     rescue Errno::EPIPE, Errno::ECONNRESET
       detach
+    ensure
+      @pending = @pending.byteslice(-4096, 4096) if @pending.bytesize > 4096
+    end
+
+    def login_ended?
+      @vm.exec("test", "-d", @login, timeout: 5).exitstatus == 1
+    rescue IOError, Timeout::Error => error
+      warn "checking console login: #{error.message}"
+      false
     end
 
     def read_console
@@ -133,7 +196,7 @@ module Unspin
 
     def detach
       @console&.close
-      @console = nil
+      @console = @login = nil
     end
 
     def handle(socket)
@@ -150,8 +213,11 @@ module Unspin
         respond(socket, provision(message.fetch("scripts")))
       when "console"
         raise "console already attached" if @console
+        login = @vm.exec("/bin/sh", "-c", LOGIN_PID, user: "0")
+        raise "console login unavailable" unless login.success?
+        @login = "/proc/#{login.stdout.strip}"
         respond(socket, result)
-        socket.write(@pending.split("\n").last.to_s.delete_suffix("\e[6n"))
+        socket.write(@pending.split("\n").last.to_s.delete_suffix(PROMPT_QUERY))
         @console = socket
       when "halt"
         shutdown

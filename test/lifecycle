@@ -12,7 +12,24 @@ def run(*args, code: 0, match: nil)
   unless status.exitstatus == code && (!match || match.match?(out + err))
     raise "#{args.inspect} exited with #{status.inspect}\n#{out}#{err}"
   end
+  yield out, err if block_given?
   out
+end
+
+def read_until(output, pattern)
+  response = +""
+  response << output.readpartial(4096) until pattern.match?(response)
+  response
+end
+
+def console
+  Open3.popen2e(CLI, "console") do |input, output, child|
+    Timeout.timeout(30) do
+      read_until(output, /Ctrl\+\]/)
+      yield input, output
+      raise "console did not close cleanly" unless child.value.success?
+    end
+  end
 end
 
 Dir.mktmpdir("unspin") do |project|
@@ -20,6 +37,8 @@ Dir.mktmpdir("unspin") do |project|
     run "validate", code: 1
     run "status", match: /stopped/
     run "init"
+    run "up", "--unknown", code: 1, match: /unexpected arguments/
+    run "status", "--quiet", code: 1, match: /unexpected arguments/
     example = File.read("Unfile")
     run "init", code: 1
     raise "init overwrote Unfile" unless File.read("Unfile") == example
@@ -28,22 +47,45 @@ Dir.mktmpdir("unspin") do |project|
     run "validate", code: 1, match: /only alpine/
     File.write("Unfile", example)
     begin
-      run "up", match: /Hello from vsock!/
-      run "up", match: /running: alpine-demo/
+      run "up" do |out, err|
+        raise "unexpected stdout" unless out == "Hello from vsock!\nrunning: alpine-demo (alpine)\n"
+        raise "missing kernel log" unless err.include?("Linux version") && err.include?("Welcome to Alpine")
+        raise "missing provisioning log" unless err.include?("Running provisioner 1/1")
+        raise "raw serial control bytes" if err.match?(/[\r\e]/)
+      end
+      run "up", match: /running: alpine-demo/ do |_, err|
+        raise "replayed boot log" unless err.empty?
+      end
+      run "up", "--quiet" do |out, err|
+        raise "noisy status" unless out.empty? && err.empty?
+      end
       raise unless run("exec", "hostname") == "alpine-demo\n"
       raise unless run("exec", "id", "-u") == "1000\n"
       raise unless run("exec", "printf", "%s", "$HOME *") == "$HOME *"
       raise unless run("exec", "sh", "-c", 'printf "\377"').b == "\xff".b
       run "exec", "sh", "-c", "echo diagnostic >&2; exit 7", code: 7, match: /diagnostic/
-      Open3.popen2e(CLI, "console") do |input, output, child|
-        Timeout.timeout(30) do
-          response = +""
-          response << output.readpartial(4096) until response.include?("Ctrl+]")
-          input.write("cat /home/user/welcome.txt\r")
-          response << output.readpartial(4096) until response.include?("Hello from vsock!")
-          input.write("\x1d")
-          raise "detach failed" unless child.value.success?
-        end
+      console do |input, output|
+        input.write("cat /home/user/welcome.txt\r")
+        read_until(output, /Hello from vsock!/)
+        input.write("keep=reattached; echo shell=$$\r")
+        read_until(output, /shell=\d+/)
+        input.write("\x1d")
+      end
+      console do |input, output|
+        input.write("echo kept=$keep\r")
+        read_until(output, /kept=reattached/)
+        input.write("sh\r")
+        input.write("exit\r")
+        input.write("echo parent=$keep\r")
+        read_until(output, /parent=reattached/)
+        input.write("exit\r")
+      end
+      run "status", match: /running/
+      console do |input, output|
+        input.write("echo new=${keep:-fresh}\r")
+        # Send EOF only after ash is reading a new, empty line.
+        read_until(output, /new=fresh.*\e\[6n/m)
+        input.write("\x04")
       end
       run "status", match: /running/
       File.write("Unfile", <<~'DSL')
@@ -56,12 +98,17 @@ Dir.mktmpdir("unspin") do |project|
       run "provision"
       run "stop"
       run "status", match: /stopped/
-      File.write("setup.sh", "cat /home/user/marker\n")
-      run "up", match: /saved/
+      File.write("setup.sh", "cat /home/user/marker | tee /home/user/rebooted\n")
+      run "up", "--quiet" do |out, err|
+        raise "noisy startup" unless out.empty? && err.empty?
+      end
+      raise "lost data" unless run("exec", "cat", "/home/user/rebooted") == "saved\n"
       File.write("setup.sh", "exit 9\n")
       run "provision", code: 9, match: /Provisioner 2 failed/
       run "halt"
-      run "up", code: 9, match: /Provisioner 2 failed/
+      run "up", "--quiet", code: 9, match: /Provisioner 2 failed/ do |_, err|
+        raise "quiet failure replayed logs" if err.include?("Linux version")
+      end
       run "status", match: /stopped/
     ensure
       run "halt"

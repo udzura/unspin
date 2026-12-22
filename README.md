@@ -61,11 +61,22 @@ unspin exec hostname
 unspin console
 ```
 
+During startup, `unspin up` shows the last five boot log lines on the
+terminal. Redirect stderr to capture the whole log, e.g. `unspin up 2>boot.log`.
+Provisioner stdout and the final status go to stdout. Use `unspin up --quiet`
+for no output on success. Failures still include diagnostics and return a
+nonzero exit code.
+
 The console opens at the Alpine user's shell. Try `id`, `uname -srm` and
-`cat /home/user/welcome.txt`. Press **Ctrl+]** to detach. Back on the host,
-use `unspin provision` to run the provisioners again, then `unspin halt`
-(or `unspin stop`) to sync and power down. You can reconnect with
-`unspin console` while the guest is running. Only one console can be attached.
+`cat /home/user/welcome.txt`. Both of these options leave the VM running.
+
+- Type `exit` at the login shell (or press **Ctrl+D** on an empty prompt)
+  to log out. The next `unspin console` opens a fresh shell.
+- Press **Ctrl+]** to detach and resume the same shell later.
+
+Only one console can be attached. Back on the host, use `unspin provision`
+to run the provisioners again, then `unspin halt` (or `unspin stop`) to
+sync and power down.
 
 ## Unfile
 
@@ -99,10 +110,10 @@ end
 
 ## Development
 
-After setup, run `./test/lifecycle` with Ruby 4.0 for the test driver.
-It boots real guests in a temporary directory and checks the example,
-console detachment, binary output, exit status, persistence and provisioning
-failures. The runtime still uses Fluxpinel and Spinel.
+Run `ruby test/boot_log.rb` to check terminal rendering. After setup, run
+`./test/lifecycle` with Ruby 4.0 for the test driver. It boots real guests
+in a temporary directory and checks boot logs, quiet mode, logout,
+detachment, binary output, exit status, persistence and provisioning failures. The runtime still uses Fluxpinel and Spinel.
 
 The code is licensed under [Apache-2.0](LICENSE). Dependencies and downloaded
 guest files retain their [upstream licenses](https://github.com/pithings/unkernel/blob/8c60aa603a3e57e385b2abc7217702faf9a6cf81/THIRD-PARTY.md).
