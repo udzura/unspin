@@ -49,7 +49,7 @@ module Unspin
         puts "unspin #{VERSION}"
       when "init"
         File.open("Unfile", File::WRONLY | File::CREAT | File::EXCL, 0o644) do |file|
-          file.write(File.read(File.join(ROOT, "examples/alpine/Unfile")))
+          file.write(BUNDLED ? BUNDLED_UNFILE : File.read(File.join(ROOT, "examples/alpine/Unfile")))
         end
         puts "Created Unfile. Review it, then run unspin up."
       when "validate"
@@ -126,7 +126,7 @@ module Unspin
       with_stopped_vm {} if restart
       local, remote = UNIXSocket.pair
       log = File.open(LOG, File::WRONLY | File::CREAT | File::APPEND | File::NOFOLLOW, 0o600)
-      pid = Process.spawn(VM.environment, File.join(ROOT, "unspin"), "__serve", in: remote, out: remote, err: log)
+      pid = Process.spawn(VM.environment, COMMAND, "__serve", in: remote, out: remote, err: log)
       remote.close
       log.close
       warn BootLog.heading(config.fetch("name")) unless quiet
