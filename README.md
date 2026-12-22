@@ -18,8 +18,8 @@ without SSH or a guest network.
 
 With Homebrew libffi, libslirp and openssl@3 installed, extract the release archive and
 add its `bin` directory to PATH. Keep `libexec` next to `bin`. The archive
-includes the CLI interpreter and native VM. Skip the source build below and
-continue at [First boot](#first-boot). See the [build and Homebrew release
+includes the CLI interpreter and the native VM in `libexec/bin/unspin-vm`.
+Continue at [First boot](#first-boot). See the [build and Homebrew release
 procedure](docs/distribution-ja.md) for packaging and verification.
 
 ## Setup

@@ -8,7 +8,9 @@ require_relative "images"
 
 module Unspin
   module VM
-    BINARY = File.join(ROOT, "build/bin/unspin-vm")
+    # Release archives put the VM in libexec/bin. Source builds use spin's output directory.
+    installed = File.join(ROOT, "bin/unspin-vm")
+    BINARY = File.file?(installed) ? installed : File.join(ROOT, "build/bin/unspin-vm")
     KWNET = File.join(ROOT, "vendor/packages/wardite-unkernel-0.2.0/build/kwnet")
     WASM = File.join(Images::DIRECTORY, "unkernel.wasm")
     ALPINE = File.join(Images::DIRECTORY, "alpine.erofs")

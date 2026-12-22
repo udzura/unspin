@@ -18,7 +18,10 @@ cleanup() {
   rm -rf "$project"
 }
 trap cleanup EXIT
+test -x "$project/installed package/libexec/bin/unspin-vm"
+test ! -e "$project/installed package/libexec/build"
 unspin --version
+unspin doctor
 unspin init
 unspin validate
 unspin up --quiet
