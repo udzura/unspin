@@ -34,6 +34,7 @@ jobs:
           export UNSPIN_HOME="$RUNNER_TEMP/unspin-images"
           test/network
           test/share
+          test/copy
       - uses: actions/upload-artifact@v4
         with:
           name: unspin-macos-arm64

@@ -18,6 +18,7 @@ module Unspin
         up [--quiet]    Boot and provision Alpine (--quiet silences successful runs)
         status          Show the state of this directory's VM
         console         Enter the guest shell (exit logs out, Ctrl+] detaches)
+        cp SRC DST      Copy one file (prefix the guest path with :/)
         exec CMD ...    Run an argument vector in the guest over vsock
         provision       Run this Unfile's provisioners again
         halt, stop      Sync the guest and power it down
@@ -27,7 +28,7 @@ module Unspin
       command = args.shift
       quiet = command == "up" && args.first == "--quiet"
       args.shift if quiet
-      if command != "exec" && !args.empty?
+      if !%w[exec cp].include?(command) && !args.empty?
         raise ArgumentError, "unexpected arguments. See unspin --help"
       end
       case command
@@ -51,7 +52,7 @@ module Unspin
         return Server.new.run
       when "up"
         return start(quiet)
-      when "status", "console", "exec", "provision", "halt", "stop"
+      when "status", "console", "exec", "cp", "provision", "halt", "stop"
         command = "halt" if command == "stop"
         return client(command, args)
       else
@@ -110,6 +111,7 @@ module Unspin
       state_directory
       socket = connect
       return stopped(command) unless socket
+      return copy(socket, args) if command == "cp"
       options = {}
       if command == "provision"
         options["scripts"] = Unspin.read_config.fetch("scripts")
@@ -123,14 +125,51 @@ module Unspin
       socket&.close
     end
 
+    # kwtty pipes carry arbitrary bytes. Only the fixed script is parsed by
+    # the guest shell, and the destination is always a positional argument.
+    UPLOAD = <<~'SH'
+      set -eu
+      test ! -d "$1" || { echo "expected a file destination" >&2; exit 1; }
+      tmp=$(mktemp "$1.unspin-XXXXXXXX")
+      trap 'rm -f "$tmp"' EXIT
+      cat > "$tmp"
+      mv -f "$tmp" "$1"
+    SH
+
+    def copy(socket, args)
+      unless args.length == 2 && args.count { |s| s.start_with?(":") } == 1 &&
+             args.any? { |s| s.start_with?(":/") && s.size > 2 }
+        raise ArgumentError, "usage: unspin cp HOST :/guest/path or unspin cp :/guest/path HOST"
+      end
+      source, dest = args
+      if dest.start_with?(":")
+        raise ArgumentError, "expected a regular file: #{source}" unless File.file?(source)
+        options = {"argv" => ["/bin/sh", "-c", UPLOAD, "cp", dest.delete_prefix(":")],
+                   "stdin" => [File.binread(source)].pack("m0")}
+        return request(socket, "exec", options)
+      end
+
+      # A partial transfer or a guest error must not truncate a host file.
+      path = File.expand_path(dest)
+      raise ArgumentError, "expected a regular file: #{dest}" if File.exist?(path) && !File.file?(path)
+      Tempfile.create(".unspin-cp", File.dirname(path)) do |file|
+        file.binmode
+        options = {"argv" => ["cat", source.delete_prefix(":")]}
+        code = request(socket, "exec", options, output: file)
+        file.close
+        File.rename(file.path, path) if code.zero?
+        code
+      end
+    end
+
     def stopped(command)
       puts "stopped"
       %w[status halt].include?(command) ? 0 : 1
     end
 
-    def request(socket, command, options, quiet: false)
+    def request(socket, command, options, quiet: false, output: STDOUT)
       socket.puts(JSON.generate(options.merge("command" => command)))
-      code = receive(socket, quiet: quiet)
+      code = receive(socket, quiet: quiet, output: output)
       return code unless command == "console" && code.zero?
       warn "Connected. Type exit to log out or press Ctrl+] to detach."
       if STDIN.tty?
@@ -145,7 +184,7 @@ module Unspin
       0
     end
 
-    def receive(socket, quiet: false)
+    def receive(socket, quiet: false, output: STDOUT)
       log = nil
       loop do
         line = socket.gets
@@ -161,7 +200,7 @@ module Unspin
         log&.draw
         code = response.fetch("code")
         unless quiet && code.zero?
-          STDOUT.write(response.fetch("stdout").unpack1("m0"))
+          output.write(response.fetch("stdout").unpack1("m0"))
           STDERR.write(response.fetch("stderr").unpack1("m0"))
         end
         return code

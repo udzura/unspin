@@ -160,6 +160,18 @@ directory, including dotfiles. Use a dedicated directory without credentials
 or VM state. Symlinks and special files are omitted. Guest caches may briefly
 delay host edits. No guest network or SSH is needed.
 
+## Copy a file
+
+```sh
+unspin cp ./hello.rb :/home/user/hello.rb
+unspin cp :/home/user/result.txt ./result.txt
+```
+
+Prefix one absolute guest path with `:`. Copying runs as the Alpine user
+over vsock and does not need a share. Specify a file name on both sides.
+Files are buffered in memory and replaced on success. This command copies
+contents only, without modes, ownership or directory trees.
+
 ## Development
 
 Run `ruby test/boot_log.rb` to check terminal rendering and

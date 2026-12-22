@@ -70,6 +70,10 @@ unspin status
 対応し、マウント先は省略すると `/mnt/host` になる。隠しファイルも読めるため
 認証情報や `.unspin` を含まないディレクトリを選ぶ。ネットワーク設定は不要。
 
+ファイルをコピーする場合は共有設定も不要。`unspin cp ./hello.rb :/home/user/hello.rb`
+で送り、`unspin cp :/home/user/result.txt ./result.txt` で取り出す。
+両方ともファイル名まで指定する。内容をメモリに読み込み、成功時に宛先を置き換える。
+
 ## 自分の Unfile を書く
 
 新しいディレクトリで `unspin init` を実行すると、[サンプル](../examples/alpine/Unfile) をコピーできる。`Unfile` の Ruby コードは `validate` 時もホストで実行されるので、信頼できるものだけを使う。
