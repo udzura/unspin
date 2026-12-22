@@ -1,0 +1,45 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "integration"
+
+in_project do
+  run "destroy", "--force"
+  raise "created state" if File.exist?(".unspin")
+  run "init"
+  run "restart", "--quiet"
+  run "exec", "sh", "-c", "echo saved > /home/user/marker"
+  run "destroy", success: false
+  raise "stopped before confirmation" unless run("status").include?("running")
+  File.write("Unfile", 'Unspin.configure { |c| c.vm.network = "invalid" }')
+  run "restart", success: false
+  raise "stopped on bad input" unless run("status").include?("running")
+  File.write("Unfile", 'Unspin.configure { |c| c.vm.name = "after" }')
+  raise "noisy restart" unless run("restart", "--quiet").empty?
+  raise "old config" unless run("exec", "hostname").strip == "after"
+  raise "lost disk" unless run("exec", "cat", "/home/user/marker").strip == "saved"
+  File.write("Unfile", 'raise "must not run"')
+  run "destroy", "--force"
+  raise "incomplete destruction" if File.exist?(".unspin") || !File.file?("Unfile")
+  run "destroy", "--force"
+end
+
+in_project do
+  Dir.mkdir(".unspin", 0o700)
+  File.write(".unspin/extra", "preserve")
+  File.write(".unspin/data.ext4", "held")
+  %w[lock data.ext4].each do |name|
+    File.open(".unspin/#{name}", "a+") do |file|
+      file.flock(File::LOCK_EX)
+      run "destroy", "--force", success: false
+      raise "deleted busy disk" unless File.exist?(".unspin/data.ext4")
+    end
+  end
+  File.symlink("extra", ".unspin/boot.log")
+  run "destroy", "--force", success: false
+  raise "partial delete" unless File.exist?(".unspin/data.ext4")
+  File.unlink(".unspin/boot.log")
+  run "destroy", "--force"
+  raise "unrelated file" unless File.read(".unspin/extra") == "preserve"
+end
+puts "Restart, config changes, persistence, confirmation and safe disk removal OK"

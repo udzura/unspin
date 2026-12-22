@@ -13,13 +13,13 @@ class Unspin < Formula
   depends_on "openssl@3"
 
   def install
-    libexec.install "bin", "libexec"
-    bin.install_symlink libexec/"bin/unspin"
+    prefix.install "bin", "libexec"
     pkgshare.install "licenses", "README.md"
   end
 
   test do
     assert_equal "unspin #{version}", shell_output("#{bin}/unspin --version").strip
+    assert_match "Wardite ", shell_output("#{libexec}/bin/unspin-vm --version")
     system bin/"unspin", "init"
     system bin/"unspin", "validate"
   end
