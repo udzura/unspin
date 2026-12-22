@@ -8,6 +8,7 @@ class Unspin < Formula
 
   depends_on arch: :arm64
   depends_on "libffi"
+  depends_on "libslirp"
   depends_on macos: :sequoia
   depends_on "openssl@3"
 

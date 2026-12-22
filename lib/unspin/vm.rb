@@ -9,6 +9,7 @@ require_relative "images"
 module Unspin
   module VM
     BINARY = File.join(ROOT, "build/bin/unspin-vm")
+    KWNET = File.join(ROOT, "vendor/packages/wardite-unkernel-0.2.0/build/kwnet")
     WASM = File.join(Images::DIRECTORY, "unkernel.wasm")
     ALPINE = File.join(Images::DIRECTORY, "alpine.erofs")
 
@@ -24,6 +25,11 @@ module Unspin
     def self.check_build
       return if File.executable?(BINARY)
       raise "missing unspin-vm. Reinstall unspin or run ./setup in #{ROOT}"
+    end
+
+    def self.check_network
+      return if File.executable?(KWNET)
+      raise "missing kwnet. Reinstall unspin or install libslirp and run script/build-network"
     end
 
     def self.cache_path

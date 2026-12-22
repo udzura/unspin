@@ -10,6 +10,11 @@ fi
 export SPINEL_WORKERS="${SPINEL_WORKERS:-2}"
 spin vendor
 mkdir -p build
+if pkg-config --exists 'slirp >= 4.9' 2>/dev/null; then
+  ./script/build-network
+else
+  echo 'Building without networking. Install libslirp >= 4.9 and pkg-config to enable it.' >&2
+fi
 echo "Building the Alpine VM. Compiler output goes to build/compile.log."
 if ! spin build unspin-vm -- -O2 --jobs=2 --split-parts=6 >build/compile.log 2>&1; then
   tail -n 25 build/compile.log >&2

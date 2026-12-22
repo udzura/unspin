@@ -2,13 +2,14 @@
 
 module Unspin
   class Config
-    attr_accessor :image, :name, :persistent
+    attr_accessor :image, :name, :persistent, :network
     attr_reader :scripts
 
     def initialize
       @image = "alpine"
       @name = "unspin"
       @persistent = true
+      @network = false
       @scripts = []
     end
 
@@ -33,7 +34,9 @@ module Unspin
         raise ArgumentError, "expected a hostname of 1 to 63 letters, digits or hyphens"
       end
       raise ArgumentError, "persistent must be true or false" unless persistent == true || persistent == false
-      {"name" => name, "image" => image, "persistent" => persistent, "scripts" => scripts}
+      raise ArgumentError, "network must be true or false" unless network == true || network == false
+      {"name" => name, "image" => image, "persistent" => persistent,
+       "network" => network, "scripts" => scripts}
     end
   end
 

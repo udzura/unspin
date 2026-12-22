@@ -87,6 +87,7 @@ module Unspin
         return request(socket, "status", {}, quiet: quiet)
       end
       VM.check_build
+      VM.check_network if config.fetch("network")
       local, remote = UNIXSocket.pair
       log = File.open(LOG, File::WRONLY | File::CREAT | File::APPEND | File::NOFOLLOW, 0o600)
       pid = Process.spawn(VM.environment, File.join(ROOT, "unspin"), "__serve", in: remote, out: remote, err: log)

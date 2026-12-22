@@ -9,5 +9,5 @@ requested = "v1.5.0-rc2"
 [lock.wardite-unkernel]
 version = "0.2.0"
 git = "https://github.com/udzura/wardite-unkernel.git"
-ref = "ac957f0ede1e7150caaf4f7ea69e0214aac168e0"
-requested = "v0.2.0"
+ref = "139a69ddeda0923a8249274e7e19633ff5c21f34"
+requested = "codex/device-helper-path"

@@ -25,7 +25,9 @@ unspin up --quiet
 test "$(unspin exec hostname)" = alpine-demo
 unspin halt
 unspin prepare
+printf '%s\n' 'Unspin.configure { |c| c.vm.network = true }' > Unfile
 unspin up --quiet
+unspin exec ip -4 addr show dev eth0 | grep -q 10.0.2.15
 test "$(unspin exec cat /home/user/welcome.txt)" = 'Hello from vsock!'
 unspin halt
 echo 'Relocated installation, first boot and cached boot OK'

@@ -2,12 +2,12 @@
 
 macOS 15 以降の arm64 を対象にする。Homebrew の標準プレフィックスは `/opt/homebrew`。
 ビルドには Xcode Command Line Tools、Ruby 4.0、Git、Homebrew の `libffi` と
-`openssl@3` を使う。利用者側ではコンパイラや別途インストールした Ruby は不要。
+`openssl@3`、`libslirp`、`pkgconf` を使う。利用者側ではコンパイラや別途インストールした Ruby は不要。
 
 ## ビルドと確認
 
 ```sh
-brew install libffi openssl@3
+brew install libffi openssl@3 libslirp pkgconf
 script/package-macos
 (cd build/dist && shasum -a 256 -c SHA256SUMS)
 test/package build/dist/*.tar.gz

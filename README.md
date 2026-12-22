@@ -7,7 +7,7 @@ console, run commands over vsock and shut it down from the same directory.
 
 [Fluxpinel](https://github.com/matz/spinel/tree/2fd3bb6c2de760604359e48ec71d78b7be4b95f2/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
-[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/v0.2.0)
+[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/139a69ddeda0923a8249274e7e19633ff5c21f34)
 and [Wardite](https://github.com/udzura/wardite/tree/v1.5.0-rc2) into one
 native executable. The guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
@@ -16,7 +16,7 @@ without SSH or a guest network.
 
 ## Install a macOS arm64 package
 
-With Homebrew libffi and openssl@3 installed, extract the release archive and
+With Homebrew libffi, libslirp and openssl@3 installed, extract the release archive and
 add its `bin` directory to PATH. Keep `libexec` next to `bin`. The archive
 includes the CLI interpreter and native VM. Skip the source build below and
 continue at [First boot](#first-boot). See the [build and Homebrew release
@@ -138,6 +138,18 @@ end
   Control traffic stays on a local Unix socket under `.unspin/` (mode 0700).
   Check `.unspin/host.log` for startup errors. Keep this directory out of git.
   Halt the VM before moving a project or working with its disk.
+
+## IPv4 networking
+
+Networking defaults to off. Set `config.vm.network = true` in a trusted
+Unfile and boot again to give the guest outbound IPv4 through libslirp.
+This can reach networks available to the host. The host loopback alias is
+disabled. No SSH or networking is needed for exec or provisioning.
+
+The macOS package includes the kwnet helper. For a source build, install
+libslirp 4.9 or later and pkg-config (on macOS, `brew install libslirp pkgconf`)
+before setup, or run `script/build-network` afterwards. Run `test/network`
+to check both the disabled default and the guest DHCP and DNS settings.
 
 ## Development
 

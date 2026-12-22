@@ -55,6 +55,14 @@ unspin status
 
 最後に `stopped` と表示される。`stop` でも停止できる。ホスト側の診断ログは `.unspin/host.log` に残る。
 
+## ネットワークを有効にする
+
+既定では無効。信頼できるプロジェクトの `Unspin.configure` 内で
+`config.vm.network = true` を指定し、起動し直すとゲストから IPv4 で通信できる。
+ホストが接続できるネットワークにゲストからも接続できる。ホストのループバックへの
+別名は無効。ソース版は `brew install libslirp pkgconf` の後に
+`./script/build-network` でヘルパーを用意する。
+
 ## 自分の Unfile を書く
 
 新しいディレクトリで `unspin init` を実行すると、[サンプル](../examples/alpine/Unfile) をコピーできる。`Unfile` の Ruby コードは `validate` 時もホストで実行されるので、信頼できるものだけを使う。
