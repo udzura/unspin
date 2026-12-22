@@ -25,8 +25,9 @@ module Unspin
         raise "install curl for image downloads" unless system("curl", "--disable", "--version", out: File::NULL, err: File::NULL)
         "curl available"
       end
-      if File.executable?(VM::KWNET)
+      if BUNDLED || File.executable?(VM::KWNET)
         check("Network") do
+          VM.check_network
           # EOF on its frame input exits kwnet without opening a listener.
           raise "cannot run kwnet. Check libslirp" unless system([VM::KWNET, "kwnet"], in: File::NULL)
           "kwnet available"

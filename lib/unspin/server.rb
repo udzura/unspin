@@ -87,6 +87,7 @@ module Unspin
           data: @config["persistent"] ? DISK : nil,
           share: @config["share"], share_target: @config["share_target"],
           net: @config.fetch("network"), forwards: @config.fetch("forwards").to_h,
+          kwnet_path: BUNDLED ? VM::KWNET : nil,
           console_io: slave, log: STDERR, timeout: 180
         )
       ensure
