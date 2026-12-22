@@ -55,6 +55,26 @@ unspin status
 
 最後に `stopped` と表示される。`stop` でも停止できる。ホスト側の診断ログは `.unspin/host.log` に残る。
 
+## パイプ入力とゲストの root 権限
+
+```sh
+printf 'hello\n' | unspin exec -i cat
+unspin exec --user root id -u
+unspin sudo id -u
+unspin sudo -i sh -eu < setup.sh
+```
+
+`-i` 指定時は入力を EOF まで読み込んでから転送する。対話操作には
+`console` を使う。`--user` にはゲストのユーザー名または UID を指定する。
+`sudo` は `exec --user root` の別名で、ホストの権限は変わらない。
+
+## ログと診断
+
+停止中でも `unspin logs` で直近の起動ログを、`unspin logs --host` で
+管理プロセスの診断ログを確認できる。`unspin doctor` は Unfile を評価せずに
+インストールとキャッシュをオフラインで確認する。取得前のイメージは案内のみで、
+破損時はエラーになる。`unspin prepare` で再取得・再生成できる。
+
 ## 再起動と削除
 
 `unspin restart` で Unfile を読み直し、ディスクを保持して再起動する。

@@ -19,30 +19,32 @@ src=$(cd "$src" && pwd)
 git -C "$src" diff --quiet HEAD -- || { echo "Expected an unmodified Spinel" >&2; exit 1; }
 make -C "$src" deps
 make -C "$src" -j"$jobs"
-# An installed interpreter normally hardcodes its library paths. Embed
-# the libraries and omit the optional IRB gems and the compiler kit.
+# Build the interpreter for setup and the source-tree cache tests only.
 make -C "$src/fluxpinel" -j"$jobs" EMBED=1 IRB_LIBS_DIR="$stage/no-irb" all
 mkdir -p "$stage/tools"
 ln -s "$src/fluxpinel/build/fluxpinel" "$stage/tools/fluxpinel"
 export PATH="$stage/tools:$src/bin:$PATH"
 pkg-config --exists 'slirp >= 4.9' || { echo 'Install libslirp >= 4.9 and pkgconf' >&2; exit 1; }
 ./setup
+ruby test/prepare.rb
 version=$(./unspin --version | awk '{print $2}')
 tag=v$version
 name=unspin-$tag-macos-arm64
 out="$stage/$name"
-app="$out/libexec"
-pkg=wardite-unkernel-0.2.0
-mkdir -p "$out/bin" "$out/licenses" "$app/bin" "$app/build/bin" \
-  "$app/vendor/packages/$pkg" "$app/examples/alpine"
-cp packaging/launcher "$out/bin/unspin"
-cp "$src/fluxpinel/build/fluxpinel" "$app/bin/"
-cp build/bin/unspin-vm "$app/build/bin/"
-cp -R unspin lib "$app/"
+pkg=wardite-unkernel-0.3.0
+app="$stage/app"
+mkdir -p "$out/bin" "$out/licenses" "$out/libexec/bin" "$app/vendor/packages/$pkg"
+cp -R lib "$app/"
 cp -R "vendor/packages/$pkg/lib" "$app/vendor/packages/$pkg/"
-mkdir -p "$app/vendor/packages/$pkg/build"
-cp -p "vendor/packages/$pkg/build/kwnet" "$app/vendor/packages/$pkg/build/"
-cp examples/alpine/Unfile "$app/examples/alpine/"
+# Keep the sample in sync with the source CLI. User Unfiles still use load.
+ruby -e 'puts "module Unspin", "  BUNDLED_UNFILE = #{File.read(ARGV.first).dump}.freeze", "end"' \
+  examples/alpine/Unfile > "$app/main.rb"
+cp unspin "$app/unspin.rb"
+echo 'require_relative "unspin"' >> "$app/main.rb"
+make -C "$src/fluxpinel" -f Makefile -f "$PWD/packaging/unspin.mk" -j"$jobs" \
+  BUILD=build/unspin EMBED=1 EMBED_EXTRA="app=$app" IRB_LIBS_DIR="$stage/no-irb" build/unspin/fluxpinel
+cp "$src/fluxpinel/build/unspin/fluxpinel" "$out/bin/unspin"
+cp build/bin/unspin-vm "vendor/packages/$pkg/build/kwnet" "$out/libexec/bin/"
 cp README.md LICENSE "$out/"
 cp LICENSE "$out/licenses/unspin"
 cp vendor/packages/wardite-1.5.0-rc2/LICENSE "$out/licenses/wardite"
@@ -57,12 +59,14 @@ cp spin.lock "$out/licenses/"
 printf 'Spinel and Fluxpinel %s\n' "$revision" > "$out/licenses/toolchain.txt"
 # Smoke test outside the checkout with no tools on PATH.
 mkdir "$stage/test"
+sample="$PWD/examples/alpine/Unfile"
 (
   cd "$stage/test"
   export PATH=/usr/bin:/bin
   "$out/bin/unspin" init
+  cmp "$sample" Unfile
   "$out/bin/unspin" validate
-  "$app/build/bin/unspin-vm" --version
+  "$out/libexec/bin/unspin-vm" --version
 )
 mkdir -p build/dist
 archive=build/dist/$name.tar.gz
