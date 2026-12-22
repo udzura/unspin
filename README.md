@@ -124,5 +124,10 @@ Run `ruby test/boot_log.rb` to check terminal rendering. After setup, run
 in a temporary directory and checks boot logs, quiet mode, logout,
 detachment, binary output, exit status, persistence and provisioning failures. The runtime still uses Fluxpinel and Spinel.
 
+On macOS, run `ruby benchmark/alpine.rb` after setup to measure boot,
+VM memory and guest commands. Each run uses a temporary project with
+a fresh disk and prints one JSON record. See the
+[measurements and comparison procedure](docs/wardite-alpine-ja.md).
+
 The code is licensed under [Apache-2.0](LICENSE). Dependencies and downloaded
 guest files retain their [upstream licenses](https://github.com/pithings/unkernel/blob/8c60aa603a3e57e385b2abc7217702faf9a6cf81/THIRD-PARTY.md).
