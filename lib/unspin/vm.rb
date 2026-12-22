@@ -2,12 +2,15 @@
 
 module Unspin
   ROOT = File.expand_path("../..", __dir__)
+end
 
+require_relative "images"
+
+module Unspin
   module VM
     BINARY = File.join(ROOT, "build/bin/unspin-vm")
-    WASM = File.join(ROOT, "build/images/unkernel.wasm")
-    WMIR = File.join(ROOT, "build/images/unkernel.wmir")
-    ALPINE = File.join(ROOT, "build/images/alpine.erofs")
+    WASM = File.join(Images::DIRECTORY, "unkernel.wasm")
+    ALPINE = File.join(Images::DIRECTORY, "alpine.erofs")
 
     # Spinel reads these before the compiled Ruby entry point runs.
     def self.environment
@@ -19,42 +22,41 @@ module Unspin
     end
 
     def self.check_build
-      return if File.executable?(BINARY) && File.file?(WASM)
-      raise "missing VM or kernel. Run ./setup in #{ROOT}"
+      return if File.executable?(BINARY)
+      raise "missing unspin-vm. Reinstall unspin or run ./setup in #{ROOT}"
     end
 
-    def self.prepare
+    def self.cache_path
+      # Different VM builds must not replace each other's mapped kernels.
+      key = Digest::SHA256.hexdigest(Digest::SHA256.file(BINARY).hexdigest + Images::SHA256.fetch("unkernel.wasm"))
+      File.join(Images::HOME, "cache", key, "unkernel.wmir")
+    end
+
+    def self.prepare(&progress)
       check_build
-      require "digest"
-      # Projects share this image. Serialize writers on the stamp, since
-      # Wardite publishes the WMIR itself by replacing its inode atomically.
-      flags = File::RDWR | File::CREAT | File::NOFOLLOW
-      File.open("#{WMIR}.sha256", flags, 0o600) do |stamp|
-        stat = stamp.stat
-        raise "invalid kernel stamp" unless stat.file? && stat.nlink == 1
-        raise "cannot lock kernel stamp" unless stamp.flock(File::LOCK_EX)
-        inputs = [BINARY, WASM].map { |path| Digest::SHA256.file(path).hexdigest }
-        if File.file?(WMIR) && !File.symlink?(WMIR) && stamp.read == signature(inputs)
-          return WMIR
+      Images.private_directory(Images::HOME)
+      flags = File::RDWR | File::CREAT | File::NOFOLLOW | File::NONBLOCK
+      File.open(File.join(Images::HOME, "prepare.lock"), flags, 0o600) do |lock|
+        raise "invalid prepare lock" unless lock.stat.file? && lock.stat.nlink == 1
+        raise "cannot lock image cache" unless lock.flock(File::LOCK_EX)
+        Images.prepare(&progress)
+        path = cache_path
+        Images.private_directory(File.join(Images::HOME, "cache"))
+        Images.private_directory(File.dirname(path))
+        File.open("#{path}.sha256", flags, 0o600) do |stamp|
+          raise "invalid kernel stamp" unless stamp.stat.file? && stamp.stat.nlink == 1
+          return path if Images.valid?(path, stamp.read.strip)
+          yield "Preparing unkernel.wmir..."
+          pid = Process.spawn(environment, BINARY, "--compile-wmir", WASM, path,
+                              in: File::NULL, out: STDERR)
+          _, status = Process.wait2(pid)
+          raise "failed to prepare unkernel.wmir (#{status}). Retry unspin prepare" unless status.success?
+          stamp.rewind
+          stamp.truncate(0)
+          stamp.puts(Digest::SHA256.file(path).hexdigest)
         end
-
-        yield "Preparing unkernel.wmir..." if block_given?
-        pid = Process.spawn(environment, BINARY, "--compile-wmir", WASM, WMIR,
-                            in: File::NULL, out: STDERR)
-        _, status = Process.wait2(pid)
-        unless status.success?
-          raise "failed to prepare unkernel.wmir (#{status}). Check ./setup and run unspin prepare"
-        end
-        stamp.rewind
-        stamp.truncate(0)
-        stamp.write(signature(inputs))
+        path
       end
-      WMIR
     end
-
-    def self.signature(inputs)
-      (inputs + [Digest::SHA256.file(WMIR).hexdigest]).join("\n") + "\n"
-    end
-    private_class_method :signature
   end
 end

@@ -14,7 +14,7 @@ module Unspin
       Usage: unspin COMMAND
         init            Write a sample Unfile in the current directory
         validate        Evaluate the trusted Unfile and check the configuration
-        prepare         Prepare the shared Alpine kernel without starting a VM
+        prepare         Fetch Alpine and prepare its kernel without starting a VM
         up [--quiet]    Boot and provision Alpine (--quiet silences successful runs)
         status          Show the state of this directory's VM
         console         Enter the guest shell (exit logs out, Ctrl+] detaches)

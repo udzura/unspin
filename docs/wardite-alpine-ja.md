@@ -9,7 +9,7 @@
 | 初回の自動変換込み（1回） | 13.114 秒 | 256 MiB | 281 MiB |
 | WMIR 再利用（3回の中央値） | 4.971 秒 | 256 MiB | 281 MiB |
 
-新しいチェックアウトで `./setup` の直後に `ROUNDS=4 ruby benchmark/alpine.rb` を実行すると、[初回と再利用の記録](../benchmark/results/alpine-wmir-2026-12-22.jsonl) と同様に `prepared_on_up` で区別できる。メモリは常駐する VM 単体の値で、管理プロセスと初回の変換プロセスを除く。同じ設定で別途 `unspin-vm --compile-wmir` を実行した際の変換プロセスのピークは約 1.87 GiB。変換したファイルは約 89 MiB で、プロジェクト間で共有する。
+この計測はイメージ取得後に行った。現行版では `./setup` 後、検証済みのカーネルと Alpine が `build/images/` にある状態で `UNSPIN_HOME=$(mktemp -d) ROUNDS=4 ruby benchmark/alpine.rb` を実行すると、[初回と再利用の記録](../benchmark/results/alpine-wmir-2026-12-22.jsonl) と同様に `prepared_on_up` で区別できる。メモリは常駐する VM 単体の値で、管理プロセスと初回の変換プロセスを除く。同じ設定で別途 `unspin-vm --compile-wmir` を実行した際の変換プロセスのピークは約 1.87 GiB。変換したファイルは約 89 MiB で、プロジェクト間で共有する。
 
 ## Wasm を直接読み込んだ時点の比較
 

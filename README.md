@@ -17,7 +17,7 @@ without SSH or a guest network.
 ## Setup
 
 Tested on Apple Silicon macOS. You need a C compiler, make, git, curl,
-shasum, `spin`, `spinel` and `fluxpinel`. If you already have those commands
+`spin`, `spinel` and `fluxpinel`. If you already have those commands
 from the tested Spinel revision, skip the toolchain build. A local checkout
 of Spinel works without a system-wide install.
 
@@ -38,8 +38,7 @@ cd unspin
 export PATH="$PWD:$PATH"
 ```
 
-Setup vendors the locked packages, downloads and verifies the kernel and
-Alpine image, then compiles `build/bin/unspin-vm`. Rerun setup after an
+Setup vendors the locked packages and compiles `build/bin/unspin-vm`. Rerun setup after an
 upgrade with the guest stopped. Keep both PATH entries in new shells.
 Neither the CLI nor the running VM needs a separate CRuby install.
 
@@ -49,11 +48,15 @@ executable changed.
 
 ## Prepare the kernel
 
-The first `unspin up` compiles the kernel automatically. To do that work
+The first `unspin up` downloads the pinned unkernel Wasm kernel and Alpine
+image over HTTPS, checks both SHA-256 digests, then compiles the kernel. To do that work
 ahead of time, run `unspin prepare` after setup from any directory. It
 needs no Unfile and starts no guest.
 
-All projects using this installation share `build/images/unkernel.wmir`.
+Images live in `~/.unspin/images/<release>/`. Projects share the prepared
+kernel in `~/.unspin/cache/<build-key>/unkernel.wmir`. Set `UNSPIN_HOME` to
+an absolute path to relocate both. Existing verified downloads from a source
+checkout in `build/images` can seed the cache. Warm boots work offline.
 Both commands reuse it while the kernel, VM executable and prepared file
 match their recorded SHA-256 digests. A missing, stale or damaged file is
 rebuilt on the next boot or `prepare`. The VM executable includes the
