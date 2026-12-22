@@ -7,7 +7,7 @@ console, run commands over vsock and shut it down from the same directory.
 
 [Fluxpinel](https://github.com/matz/spinel/tree/2fd3bb6c2de760604359e48ec71d78b7be4b95f2/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
-[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/139a69ddeda0923a8249274e7e19633ff5c21f34)
+[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/f21fab96421887db3bb704877efa87573d39b31c)
 and [Wardite](https://github.com/udzura/wardite/tree/v1.5.0-rc2) into one
 native executable. The guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
@@ -150,6 +150,15 @@ The macOS package includes the kwnet helper. For a source build, install
 libslirp 4.9 or later and pkg-config (on macOS, `brew install libslirp pkgconf`)
 before setup, or run `script/build-network` afterwards. Run `test/network`
 to check both the disabled default and the guest DHCP and DNS settings.
+
+## Share a directory
+
+In the Unfile, use `config.vm.share "./src", "/mnt/host", readonly: true`
+to mount one directory over 9P at boot, before provisioning. The guest path
+defaults to `/mnt/host`. The guest sees ordinary files inside the selected
+directory, including dotfiles. Use a dedicated directory without credentials
+or VM state. Symlinks and special files are omitted. Guest caches may briefly
+delay host edits. No guest network or SSH is needed.
 
 ## Development
 

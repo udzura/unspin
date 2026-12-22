@@ -63,6 +63,13 @@ unspin status
 別名は無効。ソース版は `brew install libslirp pkgconf` の後に
 `./script/build-network` でヘルパーを用意する。
 
+## ディレクトリを読み取り専用で共有する
+
+`config.vm.share "./src", "/mnt/host", readonly: true` と書くと、起動時の
+プロビジョニング前にホストの `src` がゲストから読める。1つのディレクトリに
+対応し、マウント先は省略すると `/mnt/host` になる。隠しファイルも読めるため
+認証情報や `.unspin` を含まないディレクトリを選ぶ。ネットワーク設定は不要。
+
 ## 自分の Unfile を書く
 
 新しいディレクトリで `unspin init` を実行すると、[サンプル](../examples/alpine/Unfile) をコピーできる。`Unfile` の Ruby コードは `validate` 時もホストで実行されるので、信頼できるものだけを使う。

@@ -17,6 +17,20 @@ module Unspin
       self
     end
 
+    def share(host, guest = "/mnt/host", readonly: true)
+      raise ArgumentError, "only one shared directory is supported" if @share
+      raise ArgumentError, "only read-only shares are supported" unless readonly == true
+      unless host.is_a?(String) && !host.empty? && File.directory?(host) && !File.symlink?(host)
+        raise ArgumentError, "expected an existing host directory"
+      end
+      unless guest.is_a?(String) && guest.start_with?("/") && !guest.include?("\0") &&
+             (guest.split("/", -1).drop(1) & ["", ".", ".."]).empty?
+        raise ArgumentError, "expected an absolute guest directory"
+      end
+      @share = File.expand_path(host)
+      @share_target = guest
+    end
+
     def provision(kind, inline: nil, path: nil, privileged: true)
       raise ArgumentError, "only :shell provisioning is supported" unless kind.to_s == "shell"
       raise ArgumentError, "use exactly one of inline: or path:" unless inline.nil? != path.nil?
@@ -36,7 +50,8 @@ module Unspin
       raise ArgumentError, "persistent must be true or false" unless persistent == true || persistent == false
       raise ArgumentError, "network must be true or false" unless network == true || network == false
       {"name" => name, "image" => image, "persistent" => persistent,
-       "network" => network, "scripts" => scripts}
+       "network" => network, "scripts" => scripts, "share" => @share,
+       "share_target" => @share_target}
     end
   end
 

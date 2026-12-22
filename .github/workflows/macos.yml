@@ -26,6 +26,14 @@ jobs:
           (cd build/dist && shasum -a 256 -c SHA256SUMS)
           ruby -c build/dist/unspin.rb
           test/package build/dist/*.tar.gz
+      - name: Test guest devices with the packaged runtime
+        run: |
+          mkdir -p build/installed
+          tar -xzf build/dist/*.tar.gz --strip-components=1 -C build/installed
+          export UNSPIN_CLI="$PWD/build/installed/bin/unspin"
+          export UNSPIN_HOME="$RUNNER_TEMP/unspin-images"
+          test/network
+          test/share
       - uses: actions/upload-artifact@v4
         with:
           name: unspin-macos-arm64
