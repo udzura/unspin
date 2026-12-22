@@ -7,7 +7,7 @@ console, run commands over vsock and shut it down from the same directory.
 
 [Fluxpinel](https://github.com/matz/spinel/tree/2fd3bb6c2de760604359e48ec71d78b7be4b95f2/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
-[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/d4cd70299ad2467070d5ca2ca5e9adfeca949da7)
+[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/v0.3.0)
 and [Wardite](https://github.com/udzura/wardite/tree/v1.5.0-rc2) into one
 native executable. The guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
@@ -17,9 +17,12 @@ without SSH or a guest network.
 ## Install a macOS arm64 package
 
 With Homebrew libffi, libslirp and openssl@3 installed, extract the release archive and
-add its `bin` directory to PATH. Keep `libexec` next to `bin`. The archive
-includes the CLI interpreter and native VM. Skip the source build below and
-continue at [First boot](#first-boot). See the [build and Homebrew release
+add its `bin` directory to PATH. Keep `libexec` next to `bin`.
+`bin/unspin` embeds Fluxpinel, the Ruby controller and the example Unfile.
+It resolves `libexec/bin/unspin-vm` and `libexec/bin/kwnet` relative to
+the installed executable, including when launched through a symlink.
+The project Unfile is still loaded at runtime.
+Continue at [First boot](#first-boot). See the [build and Homebrew release
 procedure](docs/distribution-ja.md) for packaging and verification.
 
 ## Setup
@@ -138,6 +141,42 @@ end
   Control traffic stays on a local Unix socket under `.unspin/` (mode 0700).
   Check `.unspin/host.log` for startup errors. Keep this directory out of git.
   Halt the VM before moving a project or working with its disk.
+
+## Run commands and send input
+
+```sh
+printf 'one\ntwo\n' | unspin exec -i wc -l
+unspin exec --user root id -u
+unspin sudo id -u
+unspin sudo -i sh -eu < setup.sh
+```
+
+`exec` defaults to the Alpine user. Pass `--user NAME` or `--user UID` to
+select another guest account. `sudo` is shorthand for `exec --user root`
+and only changes the guest identity. Options precede the command. Use `--`
+to end option parsing. Arguments are literal. Standard input defaults to
+empty. With `-i`, the CLI reads bytes through EOF before sending the request.
+Input and output are buffered. Use `console` for interactive programs.
+
+## Inspect the VM
+
+- `unspin logs` prints the full guest log of the last boot, even after halt.
+  Use `unspin logs --host` for controller diagnostics across boots.
+- `unspin doctor` checks the runtime, native helpers and cached checksums
+  offline. Missing initial downloads are informational. A failed check
+  returns a nonzero status. The command never evaluates the Unfile or
+  starts a VM. Run `unspin prepare` to fetch or repair images.
+
+## Restart or remove a project VM
+
+`unspin restart` reads and validates the current Unfile, then syncs, stops
+and boots the VM again. It also works when stopped. Add `--quiet` to silence
+a successful restart. The data disk is kept and provisioning runs again.
+
+`unspin destroy` stops the VM and permanently deletes this project's disk
+and logs. Type `yes` to confirm or use `--force` in automation. Back up any
+data you need first. The Unfile, other files and shared images are kept.
+Destroy does not evaluate the Unfile.
 
 ## IPv4 networking
 

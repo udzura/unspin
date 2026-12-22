@@ -5,7 +5,7 @@ require "open3"
 require "tmpdir"
 require "timeout"
 
-CLI = File.expand_path("../unspin", __dir__)
+CLI = ENV.fetch("UNSPIN_CLI") { File.expand_path("../unspin", __dir__) }
 
 def run(*args, code: 0, match: nil)
   out, err, status = Open3.capture3(CLI, *args)
@@ -20,6 +20,8 @@ def read_until(output, pattern)
   response = +""
   response << output.readpartial(4096) until pattern.match?(response)
   response
+rescue EOFError
+  raise "console closed while waiting for #{pattern.inspect}, received #{response.inspect}"
 end
 
 def console
@@ -89,12 +91,15 @@ Dir.mktmpdir("unspin") do |project|
         read_until(output, /parent=reattached/)
         input.write("exit\r")
       end
-      run "status", match: /running/
-      console do |input, output|
-        input.write("echo new=${keep:-fresh}\r")
-        # Send EOF only after ash is reading a new, empty line.
-        read_until(output, /new=fresh.*\e\[6n/m)
-        input.write("\x04")
+      # Reattach immediately after both exit and Ctrl+D, even when the
+      # replacement login has not yet acquired the guest console.
+      2.times do
+        console do |input, output|
+          input.write("echo new=${keep:-fresh}; keep=changed\r")
+          # Send EOF only after ash is reading a new, empty line.
+          read_until(output, /new=fresh.*\e\[6n/m)
+          input.write("\x04")
+        end
       end
       run "status", match: /running/
       File.write("Unfile", <<~'DSL')
