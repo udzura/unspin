@@ -22,7 +22,10 @@ test/package build/dist/*.tar.gz
 
 `test/package` は空のホームと読み取り専用のインストール先で、リンク経由の起動、
 初回ダウンロード、プロビジョニング、コマンド実行、停止と再起動を確認する。
-GitHub Actions でも同じ手順で検証し、`build/dist` を保存する。
+GitHub Actions では配布物の CLI を使ってコンソール、ディスク、共有、通信、管理コマンドも
+検証する。生成した Formula の URL だけをローカルのアーカイブに差し替え、一時 tap で
+`brew install` と `brew test` に通した後、元の `build/dist` を成果物として保存する。
+このワークフローはリリースやタップへの公開を行わない。
 
 ## リリース
 
