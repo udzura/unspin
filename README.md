@@ -61,11 +61,15 @@ unspin exec hostname
 unspin console
 ```
 
-During startup, `unspin up` shows the last five boot log lines on the
-terminal. Redirect stderr to capture the whole log, e.g. `unspin up 2>boot.log`.
-Provisioner stdout and the final status go to stdout. Use `unspin up --quiet`
-for no output on success. Failures still include diagnostics and return a
-nonzero exit code.
+During startup, `unspin up` shows the last five boot log lines in cyan on the
+terminal. Use `NO_COLOR=1 unspin up` to keep the scrolling window without color.
+Each new boot replaces `.unspin/boot.log` with the full, plain-text guest
+boot log and startup progress. Use `tail -f .unspin/boot.log` to follow it.
+Running `up` again while the VM is running leaves the log intact.
+
+`unspin up --quiet` still saves the log and stays silent on success. Failures
+include diagnostics and return a nonzero exit code. Provisioner output and
+interactive console sessions stay out of the boot log.
 
 The console opens at the Alpine user's shell. Try `id`, `uname -srm` and
 `cat /home/user/welcome.txt`. Both of these options leave the VM running.

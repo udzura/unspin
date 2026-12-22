@@ -6,9 +6,26 @@ module Unspin
   class BootLog
     LINES = 5
 
+    def self.heading(name) = "Starting #{name} (Alpine)..."
+
+    # The daemon holds the project lock before replacing the previous log.
+    def self.record(path, name)
+      flags = File::WRONLY | File::CREAT | File::NOFOLLOW | File::NONBLOCK
+      File.open(path, flags, 0o600) do |file|
+        stat = file.stat
+        raise "expected a private regular file at #{path}" unless stat.file? && stat.nlink == 1
+        file.chmod(0o600)
+        file.truncate(0)
+        file.sync = true
+        file.puts(heading(name))
+        yield new(file)
+      end
+    end
+
     def initialize(io)
       @io = io
       @terminal = io.tty? && ENV["TERM"] != "dumb"
+      @color = @terminal && ENV["NO_COLOR"].to_s.empty?
       @partial = +"".b
       @lines = []
       @drawn = 0
@@ -48,7 +65,9 @@ module Unspin
       lines.each do |line|
         # Clipping by bytes also leaves room for double-width characters.
         text = width >= 5 ? "│ " + line : line
-        out << "\r\e[2K" << text.byteslice(0, width - 1).scrub("") << "\n"
+        text = text.byteslice(0, width - 1).scrub("")
+        text = "\e[36m#{text}\e[39m" if @color
+        out << "\r\e[2K" << text << "\n"
       end
       @io.write(out)
       @io.flush

@@ -46,19 +46,23 @@ Dir.mktmpdir("unspin") do |project|
     File.write("Unfile", 'Unspin.configure { |c| c.vm.image = "other" }')
     run "validate", code: 1, match: /only alpine/
     File.write("Unfile", example)
+    boot_log = ".unspin/boot.log"
     begin
       run "up" do |out, err|
         raise "unexpected stdout" unless out == "Hello from vsock!\nrunning: alpine-demo (alpine)\n"
         raise "missing kernel log" unless err.include?("Linux version") && err.include?("Welcome to Alpine")
         raise "missing provisioning log" unless err.include?("Running provisioner 1/1")
         raise "raw serial control bytes" if err.match?(/[\r\e]/)
+        raise "incomplete boot log" unless File.read(boot_log) == err
       end
+      first_boot = File.read(boot_log)
       run "up", match: /running: alpine-demo/ do |_, err|
         raise "replayed boot log" unless err.empty?
       end
       run "up", "--quiet" do |out, err|
         raise "noisy status" unless out.empty? && err.empty?
       end
+      raise "up replaced a running VM's log" unless File.read(boot_log) == first_boot
       raise unless run("exec", "hostname") == "alpine-demo\n"
       raise unless run("exec", "id", "-u") == "1000\n"
       raise unless run("exec", "printf", "%s", "$HOME *") == "$HOME *"
@@ -98,17 +102,28 @@ Dir.mktmpdir("unspin") do |project|
       run "provision"
       run "stop"
       run "status", match: /stopped/
+      File.open(".unspin/lock", "r+") do |lock|
+        lock.flock(File::LOCK_EX)
+        run "up", "--quiet", code: 1, match: /another VM/
+      end
+      raise "boot log changed outside startup" unless File.read(boot_log) == first_boot
       File.write("setup.sh", "cat /home/user/marker | tee /home/user/rebooted\n")
       run "up", "--quiet" do |out, err|
         raise "noisy startup" unless out.empty? && err.empty?
       end
+      second_boot = File.read(boot_log)
+      raise "missing quiet boot" unless second_boot.include?("Linux version") && second_boot.include?("Running provisioner 2/2")
+      raise "previous boot retained" if second_boot.include?("Setting hostname to alpine-demo")
       raise "lost data" unless run("exec", "cat", "/home/user/rebooted") == "saved\n"
-      File.write("setup.sh", "exit 9\n")
+      File.write("setup.sh", "echo script-diagnostic >&2\nexit 9\n")
       run "provision", code: 9, match: /Provisioner 2 failed/
       run "halt"
       run "up", "--quiet", code: 9, match: /Provisioner 2 failed/ do |_, err|
         raise "quiet failure replayed logs" if err.include?("Linux version")
       end
+      failed_boot = File.read(boot_log)
+      raise "missing boot failure" unless failed_boot.include?("Provisioner 2 failed.")
+      raise "saved script output" if failed_boot.include?("script-diagnostic")
       run "status", match: /stopped/
     ensure
       run "halt"

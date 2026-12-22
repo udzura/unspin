@@ -90,7 +90,7 @@ module Unspin
       pid = Process.spawn(File.join(ROOT, "unspin"), "__serve", in: remote, out: remote, err: log)
       remote.close
       log.close
-      warn "Starting #{config['name']} (Alpine)..." unless quiet
+      warn BootLog.heading(config.fetch("name")) unless quiet
       local.puts(JSON.generate(config))
       result = receive(local, quiet: quiet)
       Process.wait(pid) unless result.zero?

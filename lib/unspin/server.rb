@@ -15,13 +15,7 @@ module Unspin
       raise "another VM is starting or running" unless @lock.flock(File::LOCK_EX | File::LOCK_NB)
       @locked = true
       File.unlink(SOCKET) if File.socket?(SOCKET)
-      progress("Loading unkernel.wasm and alpine.erofs\n")
-      boot
-      name = @config.fetch("name")
-      progress("Setting hostname to #{name}\n")
-      hostname = @vm.exec("hostname", name, user: "0")
-      raise "setting hostname: #{hostname.stderr}" unless hostname.success?
-      initial = provision(@config.fetch("scripts"))
+      initial = start_guest
       if initial["code"] != 0
         shutdown
         respond(STDOUT, initial)
@@ -51,7 +45,23 @@ module Unspin
 
     private
 
+    def start_guest
+      name = @config.fetch("name")
+      BootLog.record(File.join(STATE, "boot.log"), name) do |log|
+        @boot_log = log
+        progress("Loading unkernel.wasm and alpine.erofs\n")
+        boot
+        progress("Setting hostname to #{name}\n")
+        hostname = @vm.exec("hostname", name, user: "0")
+        raise "setting hostname: #{hostname.stderr}" unless hostname.success?
+        provision(@config.fetch("scripts"))
+      end
+    ensure
+      @boot_log = nil
+    end
+
     def progress(bytes)
+      @boot_log.write(bytes)
       STDOUT.puts(JSON.generate("boot" => [bytes].pack("m0")))
       STDOUT.flush
     end
@@ -111,12 +121,14 @@ module Unspin
       out = "".b
       err = "".b
       scripts.each_with_index do |script, index|
-        progress("Running provisioner #{index + 1}/#{scripts.size}\n") unless @started
+        progress("Running provisioner #{index + 1}/#{scripts.size}\n") if @boot_log
         step = @vm.exec("/bin/sh", "-eu", "-s", stdin: script.fetch("script"), user: script.fetch("user"))
         out << step.stdout
         err << step.stderr
         unless step.success?
-          err << "Provisioner #{index + 1} failed.\n"
+          failure = "Provisioner #{index + 1} failed.\n"
+          @boot_log&.write(failure)
+          err << failure
           return result(step.exitstatus || 128 + step.termsig, out, err)
         end
       end
