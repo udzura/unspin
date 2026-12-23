@@ -109,9 +109,61 @@ The console opens at the Alpine user's shell. Try `id`, `uname -srm` and
   to log out. The next `unspin console` opens a fresh shell.
 - Press **Ctrl+]** to detach and resume the same shell later.
 
-Only one console can be attached. Back on the host, use `unspin provision`
+Each VM accepts one console at a time. Back on the host, use `unspin provision`
 to run the provisioners again, then `unspin halt` (or `unspin stop`) to
 sync and power down.
+
+## Run multiple instances in one project
+
+Templates describe how to boot. Instances own the running process and
+writable disk. Define them together in one `Unfile`.
+
+```ruby
+Unspin.configure do |config|
+  config.vm.name = "devbox"
+  config.vm.template :rails do |vm|
+    vm.name = "web"
+    vm.provision :shell, inline: "echo ready > /home/user/marker"
+  end
+  config.vm.template :worker do |vm|
+    vm.name = "jobs"
+    vm.persistent = false
+  end
+end
+```
+
+```sh
+unspin validate
+unspin up
+unspin up --template rails --name foobar
+unspin up --template rails --name other
+unspin up --template worker --name queue
+unspin ps
+unspin ps --json
+unspin exec --target foobar -- cat /home/user/marker
+unspin halt --target foobar
+unspin up --name foobar
+unspin destroy --target queue --force
+```
+
+- New instances and templates default to `default`. Direct `config.vm` settings
+  and `template :default` configure the same VM template. Each other template
+  starts with fresh Alpine defaults. `vm.name` is the guest hostname.
+- Use 1–63 lowercase ASCII letters, digits, dots, underscores or hyphens,
+  starting with a letter or digit. Template names must be unique.
+  `validate` checks all templates. Use `validate --template rails` for one.
+- `up --name NAME` remembers the template selected on the first successful
+  boot. To change an instance's template, use a fresh name. `restart` and
+  `provision` read the selected template from the current Unfile.
+- Use `--target NAME` with `status`, `exec`, `sudo`, `cp`, `console`, `logs`,
+  `provision`, `restart`, `halt`, `stop`, `destroy`, `snapshot` and `restore`.
+  For exec and sudo put the selector before the guest command. Set
+  `UNSPIN_VM` per worker to select an instance without changing anyone
+  else's target. Explicit `--name` or `--target` takes priority.
+- `ps` lists running and stopped instances without loading the Unfile.
+  Each named VM keeps its own lock, socket, logs and optional disk in
+  `.unspin/vms/NAME/`. The default instance still uses `.unspin/` directly.
+  Read-only shares can expose the same host files to several guests.
 
 ## Save and restore a running VM
 
@@ -197,7 +249,7 @@ end
 ```
 
 - The hostname defaults to `unspin`. Alpine is the only supported image.
-- Persistent storage is on by default. The guest's kwdata disk is
+- Persistent storage is on by default. The default instance's disk is
   `.unspin/data.ext4`. Files under `/home/user` survive a clean restart.
   With `persistent = false` the VM leaves this disk detached.
 - Provisioners run in order on each cold boot, using `/bin/sh -eu -s`.
@@ -209,10 +261,10 @@ end
   scripts and leaves the VM running even on error. Restart for changes to
   the hostname or disk. `exec` passes individual arguments to a command as
   the Alpine user and returns stdout, stderr and its exit status.
-- One background process per project owns the console and vsock devices.
+- One background process per instance owns the console and vsock devices.
   Control traffic stays on a local Unix socket under `.unspin/` (mode 0700).
   Check `.unspin/host.log` for startup errors. Keep this directory out of git.
-  Halt the VM before moving a project or working with its disk.
+  Halt every VM before moving a project or working with its disks.
 
 ## Run commands and send input
 
@@ -245,7 +297,7 @@ Input and output are buffered. Use `console` for interactive programs.
 and boots the VM again. It also works when stopped. Add `--quiet` to silence
 a successful restart. The data disk is kept and provisioning runs again.
 
-`unspin destroy` stops the VM and permanently deletes this project's disk
+`unspin destroy` stops the VM and permanently deletes the selected instance's disk
 and logs. Type `yes` to confirm or use `--force` in automation. Back up any
 data you need first. The Unfile, other files and shared images are kept.
 Destroy does not evaluate the Unfile.

@@ -74,17 +74,17 @@ module Unspin
 
     # Run the new guest against a private disk. Switch the project over
     # only after a command has completed over the restored transport.
-    def self.with_working_disk
-      if File.exist?(DISK) || File.symlink?(DISK)
-        previous = File.open(DISK, File::RDONLY | File::NOFOLLOW | File::NONBLOCK)
+    def self.with_working_disk(instance)
+      if File.exist?(instance.disk) || File.symlink?(instance.disk)
+        previous = File.open(instance.disk, File::RDONLY | File::NOFOLLOW | File::NONBLOCK)
         stat = previous.stat
         raise "invalid project disk" unless stat.file? && stat.uid == Process.uid && stat.nlink == 1
         raise "disk already in use" unless previous.flock(File::LOCK_EX | File::LOCK_NB)
       end
-      Dir.mktmpdir(".restore-", STATE) do |dir|
+      Dir.mktmpdir(".restore-", instance.dir) do |dir|
         disk = File.join(dir, "data.ext4")
         yield disk
-        File.rename(disk, DISK)
+        File.rename(disk, instance.disk)
       end
     ensure
       previous&.close
