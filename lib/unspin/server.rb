@@ -11,6 +11,7 @@ module Unspin
       Process.setsid
       File.umask(0o077)
       @config = JSON.parse(STDIN.gets)
+      @jobs = []
       @lock = File.open(LOCK, File::RDWR | File::CREAT | File::NOFOLLOW | File::NONBLOCK, 0o600)
       raise "invalid project lock" unless @lock.stat.file? && @lock.stat.nlink == 1
       raise "another VM is starting or running" unless @lock.flock(File::LOCK_EX | File::LOCK_NB)
@@ -138,12 +139,12 @@ module Unspin
       socket.flush
     end
 
-    def provision(scripts)
+    def provision(scripts, vm = @vm)
       out = "".b
       err = "".b
       scripts.each_with_index do |script, index|
         progress("Running provisioner #{index + 1}/#{scripts.size}\n") if @boot_log
-        step = @vm.exec("/bin/sh", "-eu", "-s", stdin: script.fetch("script"), user: script.fetch("user"))
+        step = vm.exec("/bin/sh", "-eu", "-s", stdin: script.fetch("script"), user: script.fetch("user"))
         out << step.stdout
         err << step.stderr
         unless step.success?
@@ -247,6 +248,31 @@ module Unspin
       @console = @login = nil
     end
 
+    # A long kwtty program must not block the control socket or serial
+    # terminal. Only the event loop changes VM state and takes snapshots.
+    def run_job(socket, message)
+      @jobs.reject! { |job| !job.alive? }
+      raise "too many active commands" if @jobs.size >= 64
+      @jobs << Thread.new(socket, message, @vm) do |client, request, vm|
+        begin
+          response = if request["command"] == "provision"
+            provision(request.fetch("scripts"), vm)
+          else
+            command = vm.exec(*request.fetch("argv"), user: request.fetch("user", ""),
+                              stdin: request.fetch("stdin", "").unpack1("m0"))
+            result(command.exitstatus || 128 + command.termsig, command.stdout, command.stderr)
+          end
+        rescue StandardError => error
+          response = result(1, "", "#{error.message}\n")
+        end
+        respond(client, response)
+      rescue Errno::EPIPE, Errno::ECONNRESET
+        # The caller disconnected while its command was in progress.
+      ensure
+        client.close
+      end
+    end
+
     def handle(socket)
       line = socket.gets
       return unless line
@@ -254,18 +280,15 @@ module Unspin
       case message.fetch("command")
       when "status"
         respond(socket, result(0, status))
-      when "exec"
-        command = @vm.exec(*message.fetch("argv"), user: message.fetch("user", ""),
-                           stdin: message.fetch("stdin", "").unpack1("m0"))
-        respond(socket, result(command.exitstatus || 128 + command.termsig, command.stdout, command.stderr))
+      when "exec", "provision"
+        run_job(socket, message)
+        socket = nil
       when "snapshot"
         name = message.fetch("name")
         path = Snapshots.path(name, create: true)
         metadata = {"settings" => Snapshots.settings(@config), "console" => [@pending].pack("m0")}
         @vm.snapshot(path, metadata: metadata)
         respond(socket, result(0, "saved #{name}\n"))
-      when "provision"
-        respond(socket, provision(message.fetch("scripts")))
       when "console"
         raise "console already attached" if @console
         @login = console_login
@@ -283,7 +306,7 @@ module Unspin
     rescue StandardError => error
       respond(socket, result(1, "", "#{error.message}\n"))
     ensure
-      socket.close unless socket == @console
+      socket&.close unless socket == @console
     end
   end
 end
