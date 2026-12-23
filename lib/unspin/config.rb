@@ -1,6 +1,14 @@
 # frozen_string_literal: true
 
 module Unspin
+  # Lowercase keeps directory identities unambiguous on case-insensitive hosts.
+  def self.identifier(value, kind)
+    unless value.is_a?(String) && /\A[a-z0-9][a-z0-9_.-]{0,62}\z/.match?(value)
+      raise ArgumentError, "invalid #{kind} name: #{value.inspect}"
+    end
+    value
+  end
+
   class Config
     attr_accessor :image, :name, :persistent
     attr_reader :scripts
@@ -73,18 +81,48 @@ module Unspin
     end
   end
 
+  # Direct vm settings still describe the implicit default template.
+  class Templates < Config
+    def initialize
+      super
+      @templates = {}
+    end
+
+    def template(name = :default)
+      name = name.to_s if name.is_a?(Symbol)
+      key = Unspin.identifier(name, "template")
+      raise ArgumentError, "duplicate template #{key}" if @templates.key?(key)
+      raise ArgumentError, "expected a template block" unless block_given?
+      @templates[key] = key == "default" ? self : Config.new
+      yield @templates[key]
+    end
+
+    def resolve(key)
+      return settings if key == "default"
+      config = @templates[key]
+      raise ArgumentError, "unknown template #{key}" unless config
+      config.settings
+    end
+
+    def validate
+      settings
+      @templates.each_value { |config| config.settings }
+    end
+  end
+
   def self.configure
     raise ArgumentError, "use a single Unspin.configure block" if @config
-    @config = Config.new
+    @config = Templates.new
     yield @config
   end
 
-  def self.read_config
+  def self.read_config(template = "default", validate: false)
     raise ArgumentError, "no Unfile here. Run unspin init first" unless File.file?("Unfile")
     @config = nil
     load File.expand_path("Unfile")
     raise ArgumentError, "missing Unspin.configure block" unless @config
-    @config.settings
+    @config.validate if validate
+    @config.resolve(template)
   ensure
     @config = nil
   end

@@ -2,33 +2,30 @@
 
 require_relative "boot_log"
 require_relative "vm"
+require_relative "instance"
 
 module Unspin
-  STATE = ".unspin"
-  SOCKET = ".unspin/control.sock"
-  LOG = ".unspin/host.log"
-  LOCK = ".unspin/lock"
-  DISK = ".unspin/data.ext4"
-  BOOT_LOG = ".unspin/boot.log"
   VERSION = "0.1.0"
 
   class CLI
     HELP = <<~TEXT
-      Usage: unspin COMMAND
+      Usage: unspin COMMAND [OPTIONS]
+      Instance commands accept --target NAME after COMMAND (UNSPIN_VM or default).
+        ps [--json]     List running and stopped instances
         init            Write a sample Unfile in the current directory
-        validate        Evaluate the trusted Unfile and check the configuration
+        validate [--template NAME]    Check the Unfile or a specific template
         prepare         Fetch Alpine and prepare its kernel without starting a VM
-        up [--quiet]    Boot and provision Alpine (--quiet silences successful runs)
+        up [--template NAME] [--name NAME] [--quiet]    Start an instance
         restart [--quiet]   Reload the Unfile and reboot, preserving the disk
         snapshot NAME   Save the running VM and keep it running
         snapshots       List this project's saved states
         snapshot --delete NAME   Permanently remove a saved state
         restore NAME    Replace the VM and its disk with the saved state
         fork NAME DIR [--forward HOST:GUEST]    Start a copy in a new directory
-        destroy [--force]   Stop the VM and delete this project's disk and logs
+        destroy [--force]   Stop the VM and delete this instance's disk and logs
         logs [--host]   Print the last boot log or the host diagnostics
         doctor          Check the installation and cached images offline
-        status          Show the state of this directory's VM
+        status          Show the state of one instance
         console         Enter the guest shell (exit logs out, Ctrl+] detaches)
         cp SRC DST      Copy one file (prefix the guest path with :/)
         exec [-i] [--user USER] [--] CMD ...    Run a guest command over vsock
@@ -40,6 +37,11 @@ module Unspin
 
     def run(args)
       command = args.shift
+      select_instance(command, args)
+      if command == "ps"
+        raise ArgumentError, "usage: unspin ps [--json]" unless args.empty? || args == ["--json"]
+        return list_instances(args.first == "--json")
+      end
       quiet = %w[up restart].include?(command) && args.first == "--quiet"
       force = command == "destroy" && args.first == "--force"
       host_log = command == "logs" && args.first == "--host"
@@ -62,13 +64,13 @@ module Unspin
         end
         puts "Created Unfile. Review it, then run unspin up."
       when "validate"
-        config = Unspin.read_config
+        config = Unspin.read_config(@template || "default", validate: !@template)
         puts "Valid Unfile (#{config['image']}, #{config['scripts'].size} provisioners)"
       when "doctor"
         require_relative "doctor"
         return Doctor.new.run
       when "logs"
-        return logs(host_log ? LOG : BOOT_LOG)
+        return logs(host_log ? @instance.log : @instance.boot_log)
       when "prepare"
         path = VM.prepare { |message| warn message }
         puts "Ready to boot with #{path}"
@@ -76,6 +78,9 @@ module Unspin
         require_relative "server"
         return Server.new.run
       when "up", "restart"
+        if command == "restart" && @instance.name != "default" && !@instance.metadata
+          raise ArgumentError, "unknown instance #{@instance.name}. Use up --name to create it"
+        end
         return start(quiet, restart: command == "restart")
       when "destroy"
         return destroy(force)
@@ -90,28 +95,61 @@ module Unspin
 
     private
 
-    def connect
-      raise "invalid control socket" if File.symlink?(SOCKET)
-      UNIXSocket.new(SOCKET)
-    rescue Errno::ENOENT, Errno::ECONNREFUSED
-      nil
+    TARGETS = %w[status logs restart halt stop destroy exec sudo cp console provision snapshot restore].freeze
+
+    # Leave guest arguments untouched, even if they look like unspin flags.
+    def select_instance(command, args)
+      target = TARGETS.include?(command) && !(command == "snapshot" && args.include?("--delete"))
+      allowed = target ? ["--target"] : []
+      allowed = ["--template", "--name"] if command == "up"
+      allowed = ["--template"] if command == "validate"
+      flags = {}
+      i = 0
+      while i < args.size && !allowed.empty?
+        arg = args[i]
+        break if arg == "--"
+        if allowed.include?(arg)
+          raise ArgumentError, "duplicate #{arg}" if flags.key?(arg)
+          args.delete_at(i)
+          flags[arg] = Unspin.identifier(args.delete_at(i), arg == "--template" ? "template" : "instance")
+        elsif %w[exec sudo].include?(command)
+          break unless arg.start_with?("-")
+          i += arg == "--user" ? 2 : 1
+        else
+          i += 1
+        end
+      end
+      @template = flags["--template"]
+      name = flags["--name"] || flags["--target"]
+      name ||= ENV["UNSPIN_VM"] if target || command == "up"
+      @instance = Instance.new(name || "default")
     end
 
-    def state_directory
-      begin
-        Dir.mkdir(STATE, 0o700)
-      rescue Errno::EEXIST
-        # Check an existing directory before opening files in it.
+    def instance_config
+      info = @instance.metadata
+      if info && @template && info["template"] != @template
+        raise ArgumentError, "#{@instance.name} already uses template #{info['template']}"
       end
-      stat = File.lstat(STATE)
-      unless stat.directory? && stat.uid == Process.uid && (stat.mode & 0o077).zero?
-        raise "expected a private .unspin directory owned by the current user (mode 0700)"
+      template = @template || (info && info["template"]) || "default"
+      Unspin.read_config(template).merge("template" => template)
+    end
+
+    def list_instances(json)
+      rows = Instance.list
+      if json
+        puts JSON.generate(rows)
+      else
+        puts "NAME\tTEMPLATE\tSTATE\tPORTS"
+        rows.each do |row|
+          ports = row["ports"].map { |host, guest| "#{host}:#{guest}" }
+          puts [row["name"], row["template"], row["state"], ports.empty? ? "-" : ports.join(",")].join("\t")
+        end
       end
+      0
     end
 
     def logs(path)
-      raise "no log at #{path}. Run unspin up first" unless File.exist?(STATE)
-      state_directory
+      raise "no log at #{path}. Run unspin up first" unless @instance.directory?
       File.open(path, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
         stat = file.stat
         raise "expected a private regular log" unless stat.file? && stat.uid == Process.uid && stat.nlink == 1
@@ -126,13 +164,12 @@ module Unspin
 
     def snapshot_command(command, args)
       if command == "snapshots" && args.empty?
-        return 0 unless File.exist?(STATE)
-        state_directory
+        return 0 unless Instance.directory?(STATE)
         puts Snapshots.list
         return 0
       end
       if command == "snapshot" && args.size == 2 && args.first == "--delete"
-        state_directory
+        raise "no such snapshot: #{args.last}" unless Instance.directory?(STATE)
         Snapshots.delete(args.last)
         puts "deleted #{args.last}"
         return 0
@@ -144,8 +181,8 @@ module Unspin
       name = Snapshots.validate(args.first)
       return client(command, args) if command == "snapshot"
 
-      state_directory
-      config = Unspin.read_config
+      Instance.directory?(STATE, create: true)
+      config = instance_config
       path = Snapshots.verify(name, config)
       start(false, restart: true, config: config, restore: path)
     end
@@ -154,39 +191,39 @@ module Unspin
       require_relative "fork"
       name, dir = args.shift(2)
       raise ArgumentError, "usage: unspin fork NAME DIR [--forward HOST:GUEST]" unless dir && !dir.empty?
-      state_directory
-      source = Unspin.read_config
+      Instance.directory?(STATE, create: true)
+      source = instance_config
       path = Snapshots.verify(name, source)
       project = Fork.new(source, args)
       VM.check_build
       VM.check_network if source.fetch("network")
       project.create(dir)
       Dir.chdir(dir) do
-        code = start(false, config: project.settings, restore: path)
+        code = start(false, config: project.settings.merge("template" => "default"), restore: path)
         if code.zero?
           puts "forked #{name} into #{dir}"
         else
-          warn "fork failed. See #{File.join(dir, LOG)}"
+          warn "fork failed. See #{File.join(dir, @instance.log)}"
         end
         return code
       end
     end
 
-    def start(quiet, restart: false, config: Unspin.read_config, restore: nil)
-      state_directory
-      if !restart && (socket = connect)
+    def start(quiet, restart: false, config: instance_config, restore: nil)
+      @instance.directory?(create: true)
+      if !restart && (socket = @instance.connect)
         return request(socket, "status", {}, quiet: quiet)
       end
       VM.check_build
       VM.check_network if config.fetch("network")
       with_stopped_vm {} if restart
       local, remote = UNIXSocket.pair
-      log = File.open(LOG, File::WRONLY | File::CREAT | File::APPEND | File::NOFOLLOW, 0o600)
+      log = File.open(@instance.log, File::WRONLY | File::CREAT | File::APPEND | File::NOFOLLOW, 0o600)
       pid = Process.spawn(VM.environment, COMMAND, "__serve", in: remote, out: remote, err: log)
       remote.close
       log.close
       warn BootLog.heading(config.fetch("name")) unless quiet
-      local.puts(JSON.generate(config.merge("restore" => restore)))
+      local.puts(JSON.generate(config.merge("restore" => restore, "instance" => @instance.name)))
       result = receive(local, quiet: quiet)
       Process.wait(pid) unless result.zero?
       result
@@ -200,13 +237,13 @@ module Unspin
     # Shutdown acknowledges poweroff before the server unlinks its socket.
     # Wait for that server to release the same lock used by a cold boot.
     def with_stopped_vm
-      socket = connect
+      socket = @instance.connect
       if socket
         code = request(socket, "halt", {}, quiet: true)
         raise "failed to halt the VM" unless code.zero?
       end
       flags = File::RDWR | File::CREAT | File::NOFOLLOW | File::NONBLOCK
-      File.open(LOCK, flags, 0o600) do |lock|
+      File.open(@instance.lock, flags, 0o600) do |lock|
         raise "invalid project lock" unless lock.stat.file? && lock.stat.nlink == 1
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
         until lock.flock(File::LOCK_EX | File::LOCK_NB)
@@ -222,29 +259,29 @@ module Unspin
     end
 
     def destroy(force)
-      return 0 unless File.exist?(STATE) || File.symlink?(STATE)
-      state_directory
+      return 0 unless @instance.directory?
       unless force
         raise "destroy needs confirmation. Pass --force for non-interactive use" unless STDIN.tty?
-        warn "Destroy the VM, disk and logs in #{File.expand_path(STATE)}? Type yes to continue."
+        warn "Destroy the VM, disk and logs in #{File.expand_path(@instance.dir)}? Type yes to continue."
         return 1 unless STDIN.gets&.strip == "yes"
       end
       with_stopped_vm do
         # Never remove the directory recursively. It may contain user files
         # or even the shared cache when the project is the home directory.
-        files = [DISK, BOOT_LOG, LOG].select { |path| File.exist?(path) || File.symlink?(path) }
+        files = [@instance.disk, @instance.boot_log, @instance.log, @instance.manifest]
+        files.select! { |path| File.exist?(path) || File.symlink?(path) }
         files.each do |path|
           stat = File.lstat(path)
           raise "refusing to remove #{path}" unless stat.file? && stat.uid == Process.uid && stat.nlink == 1
         end
-        if files.include?(DISK)
-          disk = File.open(DISK, File::RDONLY | File::NOFOLLOW | File::NONBLOCK)
+        if files.include?(@instance.disk)
+          disk = File.open(@instance.disk, File::RDONLY | File::NOFOLLOW | File::NONBLOCK)
           raise "disk already in use" unless disk.flock(File::LOCK_EX | File::LOCK_NB)
         end
-        File.unlink(SOCKET) if File.socket?(SOCKET)
+        File.unlink(@instance.socket) if File.socket?(@instance.socket)
         files.each { |path| File.unlink(path) }
-        File.unlink(LOCK)
-        Dir.rmdir(STATE) if Dir.empty?(STATE)
+        File.unlink(@instance.lock)
+        Dir.rmdir(@instance.dir) if Dir.empty?(@instance.dir)
       ensure
         disk&.close
       end
@@ -281,9 +318,8 @@ module Unspin
     end
 
     def client(command, args)
-      return stopped(command) unless File.exist?(STATE)
-      state_directory
-      return stopped(command) unless File.socket?(SOCKET)
+      return stopped(command) unless @instance.directory?
+      return stopped(command) unless File.socket?(@instance.socket)
       options = {}
       if command == "exec" || command == "sudo"
         options = exec_options(args, sudo: command == "sudo")
@@ -291,9 +327,9 @@ module Unspin
       elsif command == "snapshot"
         options["name"] = args.first
       elsif command == "provision"
-        options["scripts"] = Unspin.read_config.fetch("scripts")
+        options["scripts"] = instance_config.fetch("scripts")
       end
-      socket = connect
+      socket = @instance.connect
       return stopped(command) unless socket
       return copy(socket, args) if command == "cp"
       request(socket, command, options)
@@ -364,7 +400,7 @@ module Unspin
       log = nil
       loop do
         line = socket.gets
-        raise "VM disconnected. See #{LOG}" unless line
+        raise "VM disconnected. See #{@instance.log}" unless line
         response = JSON.parse(line)
         if response.key?("boot")
           unless quiet

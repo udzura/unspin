@@ -11,19 +11,22 @@ module Unspin
       Process.setsid
       File.umask(0o077)
       @config = JSON.parse(STDIN.gets)
+      @instance = Instance.new(@config.fetch("instance"))
+      raise "missing instance directory" unless @instance.directory?
       @jobs = []
-      @lock = File.open(LOCK, File::RDWR | File::CREAT | File::NOFOLLOW | File::NONBLOCK, 0o600)
+      @lock = File.open(@instance.lock, File::RDWR | File::CREAT | File::NOFOLLOW | File::NONBLOCK, 0o600)
       raise "invalid project lock" unless @lock.stat.file? && @lock.stat.nlink == 1
       raise "another VM is starting or running" unless @lock.flock(File::LOCK_EX | File::LOCK_NB)
       @locked = true
-      File.unlink(SOCKET) if File.socket?(SOCKET)
+      File.unlink(@instance.socket) if File.socket?(@instance.socket)
       initial = start_guest
       if initial["code"] != 0
         shutdown
         respond(STDOUT, initial)
         return 1
       end
-      @server ||= UNIXServer.new(SOCKET)
+      @server ||= UNIXServer.new(@instance.socket)
+      @instance.record(@config)
       initial["stdout"] += status
       respond(STDOUT, initial)
       @started = true
@@ -40,7 +43,7 @@ module Unspin
         @console&.close
         @serial&.close
         @server&.close
-        File.unlink(SOCKET) if @locked && File.socket?(SOCKET)
+        File.unlink(@instance.socket) if @locked && File.socket?(@instance.socket)
         @lock&.close
       end
     end
@@ -49,23 +52,23 @@ module Unspin
 
     def start_guest
       name = @config.fetch("name")
-      BootLog.record(BOOT_LOG, name) do |log|
+      BootLog.record(@instance.boot_log, name) do |log|
         @boot_log = log
         kernel = VM.prepare { |message| progress("#{message}\n") }
         progress("Loading unkernel.wmir and alpine.erofs\n")
         if (path = @config["restore"])
           progress("Restoring #{File.basename(path)}\n")
           if @config.fetch("persistent")
-            Snapshots.with_working_disk do |disk|
+            Snapshots.with_working_disk(@instance) do |disk|
               boot(kernel, disk, path)
-              @server = UNIXServer.new(SOCKET)
+              @server = UNIXServer.new(@instance.socket)
             end
           else
             boot(kernel, nil, path)
           end
           return result
         end
-        boot(kernel, @config["persistent"] ? DISK : nil)
+        boot(kernel, @config["persistent"] ? @instance.disk : nil)
         progress("Setting hostname to #{name}\n")
         hostname = @vm.exec("hostname", name, user: "0")
         raise "setting hostname: #{hostname.stderr}" unless hostname.success?

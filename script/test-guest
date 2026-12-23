@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+unset UNSPIN_VM
 cd "$(dirname "$0")/.."
 
 ruby test/boot_log.rb
@@ -9,6 +10,7 @@ test/share
 test/copy
 test/forward
 test/management
+test/instances
 test/diagnostics
 test/exec
 test/snapshot

@@ -1,0 +1,100 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+require_relative "integration"
+
+def instances
+  JSON.parse(run("ps", "--json")).to_h { |row| [row.fetch("name"), row] }
+end
+
+in_project do
+  raise "unexpected state" unless instances.empty? && !File.exist?(".unspin")
+  run "up", "--name", "../bad", success: false
+  run "status", "--target", "", success: false
+  run "status", "--target", "a", "--target", "b", success: false
+  run "up", "--template", success: false
+  run "up", "--name", "a", "--name", "b", success: false
+  run "snapshot", "--target", "a", success: false
+  run "restart", "--target", "missing", success: false
+  File.write("Unfile", 'Unspin.configure { |c| c.vm.template(:default) { |vm| vm.provision :shell, inline: "true" } }')
+  raise "explicit default" unless run("validate").include?("1 provisioner")
+  File.write("Unfile", 'Unspin.configure { |c| c.vm.template { |vm| vm.provision :shell, inline: "true" } }')
+  raise "implicit default" unless run("validate").include?("1 provisioner")
+  File.write("Unfile", "Unspin.configure { |c| c.vm.template(:a) {}; c.vm.template('a') {} }")
+  run "validate", success: false
+  File.write("Unfile", "Unspin.configure { |c| c.vm.template(:bad) { |vm| vm.persistent = 1 } }")
+  run "validate", success: false
+  File.write("Unfile", "Unspin.configure { |c| c.vm.template('../bad') {} }")
+  run "validate", success: false
+  raise "created state on invalid input" if File.exist?(".unspin")
+
+  Dir.mkdir(".unspin", 0o700)
+  Dir.mkdir("outside", 0o700)
+  File.symlink("../outside", ".unspin/vms")
+  run "destroy", "--target", "a", "--force", success: false
+  File.unlink(".unspin/vms")
+  Dir.mkdir(".unspin/vms", 0o700)
+  File.symlink("../../outside", ".unspin/vms/a")
+  run "status", "--target", "a", success: false
+  raise "escaped state directory" unless Dir.empty?("outside")
+end
+
+in_project do
+  File.write("Unfile", <<~'RUBY')
+    Unspin.configure do |config|
+      config.vm.name = "original"
+      config.vm.template :rails do |vm|
+        vm.name = "web"
+        vm.provision :shell, path: "setup.sh", privileged: false
+      end
+      config.vm.template "worker" do |vm|
+        vm.name = "worker"
+        vm.persistent = false
+      end
+    end
+  RUBY
+  File.write("setup.sh", "echo private-script >> /home/user/count")
+  raise unless run("validate", "--template", "rails").include?("1 provisioner")
+  run "up", "--template", "typo", success: false
+  begin
+    [[], %w[--template rails --name foobar], %w[--name jobs --template worker]].map do |flags|
+      Thread.new { run "up", "--quiet", *flags }
+    end.each(&:value)
+    rows = instances
+    raise rows.inspect unless rows.keys.sort == %w[default foobar jobs] &&
+      rows.values.all? { |row| row["state"] == "running" } && rows["foobar"]["template"] == "rails"
+    raise "missing instance" unless run("ps").include?("foobar")
+    raise "default changed" unless run("exec", "hostname") == "original\n"
+    raise "wrong target" unless run("exec", "--target", "foobar", "--", "hostname") == "web\n"
+    raise "wrong uid" unless run("sudo", "--target", "jobs", "id", "-u") == "0\n"
+    raise "guest argument interpreted" unless run("exec", "echo", "--target", "jobs") == "--target jobs\n"
+    raise "wrong disk" if File.exist?(".unspin/vms/jobs/data.ext4")
+    raise "shared disk" if File.identical?(".unspin/data.ext4", ".unspin/vms/foobar/data.ext4")
+    raise "saved script" if File.read(".unspin/vms/foobar/instance.json").include?("private-script")
+    run "up", "--name", "foobar", "--template", "worker", success: false
+    run "exec", "--target", "typo", "hostname", success: false
+
+    ENV["UNSPIN_VM"] = "foobar"
+    raise "environment" unless run("exec", "hostname") == "web\n"
+    raise "explicit override" unless run("exec", "--target", "jobs", "hostname") == "worker\n"
+    run "cp", "setup.sh", ":/home/user/copied"
+    run "exec", "--target", "default", "test", "-e", "/home/user/copied", success: false
+    run "provision"
+    raise "wrong provisioner" unless run("exec", "wc", "-l", "/home/user/count").to_i == 2
+    run "stop"
+    raise "stopped sibling" unless instances["jobs"]["state"] == "running"
+    raise "not stopped" unless instances["foobar"]["state"] == "stopped"
+    raise "wrong logs" unless run("logs").include?("Setting hostname to web")
+    run "up", "--quiet", "--name", "foobar"
+    raise "lost template or disk" unless run("exec", "wc", "-l", "/home/user/count").to_i == 3
+    File.write("Unfile", 'raise "do not evaluate"')
+    run "destroy", "--force", "--target", "jobs"
+    raise "deleted another VM" unless instances.keys.sort == %w[default foobar]
+    raise "lost sibling" unless run("exec", "hostname") == "web\n"
+  ensure
+    ENV.delete("UNSPIN_VM")
+    %w[foobar jobs].each { |id| run "halt", "--target", id }
+  end
+end
+puts "Template isolation, concurrent startup, instance selection, listing and cleanup OK"

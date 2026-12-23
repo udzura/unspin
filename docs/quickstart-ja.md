@@ -55,6 +55,52 @@ unspin status
 
 最後に `stopped` と表示される。`stop` でも停止できる。ホスト側の診断ログは `.unspin/host.log` に残る。
 
+## 1 つの Unfile で複数の VM を使う
+
+テンプレートは起動時の設定、インスタンスは個別の VM を表す。例えば次の Unfile を用意する。
+
+```ruby
+Unspin.configure do |config|
+  config.vm.name = "devbox"
+  config.vm.template :rails do |vm|
+    vm.name = "web"
+    vm.provision :shell, inline: "echo ready > /home/user/marker"
+  end
+  config.vm.template :worker do |vm|
+    vm.name = "jobs"
+    vm.persistent = false
+  end
+end
+```
+
+```sh
+unspin validate
+unspin up
+unspin up --template rails --name foobar
+unspin up --template rails --name other
+unspin up --template worker --name queue
+unspin ps --json
+unspin exec --target foobar -- cat /home/user/marker
+unspin halt --target foobar
+unspin up --name foobar
+unspin destroy --target queue --force
+```
+
+名前を省略すると、テンプレートもインスタンスも `default` になる。従来の
+`config.vm` への設定は `template :default` と同じ設定に書き込む。
+ほかのテンプレートはそれぞれ Alpine の初期設定から始まる。
+`vm.name` はゲストのホスト名。テンプレート名とインスタンス名には、
+半角英小文字か数字で始まる 1〜63 文字の半角英小文字、数字、`.`、`_`、`-` を使う。
+
+`up --name` は初回起動時のテンプレート名を記憶する。別のテンプレートで起動する場合は
+新しい名前を使う。`restart` と `provision` はそのテンプレートを Unfile から読み直す。
+`exec` や `sudo` ではゲストのコマンドの前に `--target` を指定する。
+環境変数 `UNSPIN_VM` で操作対象を指定できる。`--name` や `--target` が優先される。
+
+`unspin ps` は停止中の VM も含めて一覧表示する。既定の VM のデータは従来どおり
+`.unspin/` 直下、ほかの VM は `.unspin/vms/名前/` に置く。ログ、制御ソケット、
+ディスク、ロックは独立している。読み取り専用の共有先は複数の VM から参照できる。
+
 ## 起動中の状態を保存して復元する
 
 ```sh
@@ -139,7 +185,7 @@ unspin sudo -i sh -eu < setup.sh
 
 `unspin restart` で Unfile を読み直し、ディスクを保持して再起動する。
 設定が無効なら停止前にエラーになる。停止中はそのまま起動できる。
-`unspin destroy` は停止後にプロジェクトの永続ディスクとログを削除する。
+`unspin destroy` は停止後に指定した VM の永続ディスクとログを削除する。
 必要なデータは先に退避する。確認時に `yes` と入力する。自動実行では明示的に
 `--force` を指定する。Unfile、共有キャッシュ、他のファイルは残る。
 
@@ -184,4 +230,4 @@ end
 
 この例では `Unfile` と同じディレクトリに `setup.sh` を用意する。プロビジョナーは毎回の起動時に記述順にゲストの `/bin/sh -eu -s` で実行される。既定は root、`privileged: false` の場合は一般ユーザー。起動中にスクリプトを直したら `unspin provision` で再実行できる。初回起動中にスクリプトが失敗した場合は停止し、終了コードを返す。
 
-`persistent` は既定で `true`。`/home/user` 以下はプロジェクトごとの `.unspin/data.ext4` に保存される。このディレクトリは Git に含めず、移動する前に必ずゲストを停止する。ゲストのネットワークや SSH の設定は不要。
+`persistent` は既定で `true`。`/home/user` 以下は既定の VM では `.unspin/data.ext4` に保存される。このディレクトリは Git に含めず、移動する前に必ずゲストを停止する。ゲストのネットワークや SSH の設定は不要。
