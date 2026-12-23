@@ -1,0 +1,40 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "timeout"
+require_relative "integration"
+
+in_project do
+  run "init"
+  run "up", "--quiet"
+  # The original client waits for stdout. Each copy of the same running
+  # shell must wait for its own signal, then finish even with large output.
+  script = <<~'SH'
+    echo $$ > /dev/shm/started
+    while ! test -s /dev/shm/go; do sleep 0.1; done
+    dd if=/dev/zero bs=16384 count=24 2>/dev/null
+    echo "$$:$(cat /dev/shm/go)" > /dev/shm/done
+    cat /dev/shm/done
+  SH
+  original = Thread.new { run "exec", "sh", "-ec", script }
+  begin
+    Timeout.timeout(45) do
+      pid = run("exec", "sh", "-ec", "until test -s /dev/shm/started; do sleep 0.1; done; cat /dev/shm/started").strip
+      run "snapshot", "waiting"
+      raise "waited for command exit" unless original.alive?
+      run "fork", "waiting", "branch"
+      Dir.chdir("branch") do
+        run "exec", "sh", "-ec", "echo child >/dev/shm/go"
+        result = run("exec", "sh", "-ec", "until test -s /dev/shm/done; do sleep 0.1; done; cat /dev/shm/done")
+        raise "inherited process failed" unless result == "#{pid}:child\n"
+      end
+      raise "child wrote to original" unless original.alive?
+      run "exec", "sh", "-ec", "echo original >/dev/shm/go"
+      raise "lost stdout" unless original.value == "\0" * (16384 * 24) + "#{pid}:original\n"
+    end
+  ensure
+    Dir.chdir("branch") { run "halt" } if File.directory?("branch")
+    run "halt" if original.alive?
+  end
+end
+puts "Snapshot during exec, detached child output and original client completion OK"

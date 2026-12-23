@@ -20,6 +20,11 @@ module Unspin
         prepare         Fetch Alpine and prepare its kernel without starting a VM
         up [--quiet]    Boot and provision Alpine (--quiet silences successful runs)
         restart [--quiet]   Reload the Unfile and reboot, preserving the disk
+        snapshot NAME   Save the running VM and keep it running
+        snapshots       List this project's saved states
+        snapshot --delete NAME   Permanently remove a saved state
+        restore NAME    Replace the VM and its disk with the saved state
+        fork NAME DIR [--forward HOST:GUEST]    Start a copy in a new directory
         destroy [--force]   Stop the VM and delete this project's disk and logs
         logs [--host]   Print the last boot log or the host diagnostics
         doctor          Check the installation and cached images offline
@@ -39,6 +44,10 @@ module Unspin
       force = command == "destroy" && args.first == "--force"
       host_log = command == "logs" && args.first == "--host"
       args.shift if quiet || force || host_log
+      if %w[snapshot snapshots restore fork].include?(command)
+        require_relative "snapshots"
+        return snapshot_command(command, args)
+      end
       if !%w[exec sudo cp].include?(command) && !args.empty?
         raise ArgumentError, "unexpected arguments. See unspin --help"
       end
@@ -115,8 +124,55 @@ module Unspin
       raise "no log at #{path}. Run unspin up first"
     end
 
-    def start(quiet, restart: false)
+    def snapshot_command(command, args)
+      if command == "snapshots" && args.empty?
+        return 0 unless File.exist?(STATE)
+        state_directory
+        puts Snapshots.list
+        return 0
+      end
+      if command == "snapshot" && args.size == 2 && args.first == "--delete"
+        state_directory
+        Snapshots.delete(args.last)
+        puts "deleted #{args.last}"
+        return 0
+      end
+      return fork_snapshot(args) if command == "fork"
+      unless %w[snapshot restore].include?(command) && args.size == 1
+        raise ArgumentError, "unexpected arguments. See unspin --help"
+      end
+      name = Snapshots.validate(args.first)
+      return client(command, args) if command == "snapshot"
+
+      state_directory
       config = Unspin.read_config
+      path = Snapshots.verify(name, config)
+      start(false, restart: true, config: config, restore: path)
+    end
+
+    def fork_snapshot(args)
+      require_relative "fork"
+      name, dir = args.shift(2)
+      raise ArgumentError, "usage: unspin fork NAME DIR [--forward HOST:GUEST]" unless dir && !dir.empty?
+      state_directory
+      source = Unspin.read_config
+      path = Snapshots.verify(name, source)
+      project = Fork.new(source, args)
+      VM.check_build
+      VM.check_network if source.fetch("network")
+      project.create(dir)
+      Dir.chdir(dir) do
+        code = start(false, config: project.settings, restore: path)
+        if code.zero?
+          puts "forked #{name} into #{dir}"
+        else
+          warn "fork failed. See #{File.join(dir, LOG)}"
+        end
+        return code
+      end
+    end
+
+    def start(quiet, restart: false, config: Unspin.read_config, restore: nil)
       state_directory
       if !restart && (socket = connect)
         return request(socket, "status", {}, quiet: quiet)
@@ -130,7 +186,7 @@ module Unspin
       remote.close
       log.close
       warn BootLog.heading(config.fetch("name")) unless quiet
-      local.puts(JSON.generate(config))
+      local.puts(JSON.generate(config.merge("restore" => restore)))
       result = receive(local, quiet: quiet)
       Process.wait(pid) unless result.zero?
       result
@@ -232,6 +288,8 @@ module Unspin
       if command == "exec" || command == "sudo"
         options = exec_options(args, sudo: command == "sudo")
         command = "exec"
+      elsif command == "snapshot"
+        options["name"] = args.first
       elsif command == "provision"
         options["scripts"] = Unspin.read_config.fetch("scripts")
       end

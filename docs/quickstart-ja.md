@@ -55,6 +55,66 @@ unspin status
 
 最後に `stopped` と表示される。`stop` でも停止できる。ホスト側の診断ログは `.unspin/host.log` に残る。
 
+## 起動中の状態を保存して復元する
+
+```sh
+unspin up
+unspin exec sh -c 'echo original > /dev/shm/key'
+unspin snapshot ready
+unspin snapshots
+unspin exec sh -c 'echo changed > /dev/shm/key'
+unspin restore ready
+unspin exec cat /dev/shm/key  # original
+```
+
+保存時にカーネルがタスクを一時停止し、保存後はそのまま動作を続ける。
+一時停止できないタスクや処理中の I/O があれば、処理が落ち着いてから再試行する。
+名前は英数字で始まる 1〜64 文字の半角英数字と `.`、`_`、`-`。同名の保存は拒否する。
+
+**復元すると保存後の変更は永続ディスクも含めて失われる。**
+必要なら先に別名で保存する。起動中でも停止中でも復元できる。
+Unfile は読み直すが、プロビジョニングは実行しない。
+ホスト名、イメージ、永続化、ネットワークの有無、共有設定は保存時とそろえる。
+ホストの転送ポートは変更できる。保存データのチェックサムや設定が一致しなければ
+停止前に失敗する。ゲストがコマンドに応答してからディスクを入れ替える。
+起動に失敗すると VM が停止したままになる場合がある。
+
+同じシェル、プロセス、メモリ、ゲストの待ち受けソケットを復元する。
+`unspin exec` の処理中も別の端末から保存できる。入力の転送が完了していれば、
+復元先でも同じコマンドが動き続ける。元の端末には元の VM の出力と終了コードだけが届く。
+分岐先で使う結果はゲスト内のファイルに書き出す。
+両端がゲスト内にあるループバック TCP と Unix ドメインソケットは接続したまま復元できる。
+外部接続やホスト側のクライアントは接続し直す。共有ディレクトリは同じ実体が必要で、
+ホストのファイル内容は巻き戻らない。
+
+`.unspin/snapshots/名前/` に管理情報、メモリ、永続化時はディスクの使用領域も保存する。
+秘密情報を含み得るため公開せず、信頼できる保存データだけを使う。
+`halt` や `destroy` 後も再利用できる。不要になったら `unspin snapshot --delete ready` で削除する。
+
+## 同じ保存状態から複数の VM を作成する
+
+保存元のプロジェクトで実行する。保存元は起動中でも停止中でもよい。
+作成先にはまだ存在しないディレクトリを指定する。
+
+```sh
+unspin fork ready agent-1
+unspin fork ready agent-2
+(cd agent-1 && unspin exec sh -c 'echo one > /dev/shm/key')
+(cd agent-2 && unspin exec cat /dev/shm/key)  # original
+(cd agent-1 && unspin halt)
+(cd agent-2 && unspin halt)
+```
+
+各ディレクトリに独立した Unfile、管理ソケット、書き込み領域を作る。
+ホスト名や boot ID は保存時と同じ。起動後に元の保存データを削除しても動作する。
+各ディレクトリで `snapshot`、`restore`、`destroy` も使える。
+`halt` の後の `up` は各プロジェクトのディスクから新規起動する。
+
+読み取り専用の共有先があれば、生成する Unfile に同じホストの絶対パスを記録する。
+プロビジョニングと元の転送ポートは引き継がない。ネットワーク有効時は
+`unspin fork ready agent-3 --forward 18081:9000` のように転送を指定できる。
+複数設定する場合は `--forward` を繰り返す。起動失敗時は作成先の `.unspin/host.log` を確認する。
+
 ## パイプ入力とゲストの root 権限
 
 ```sh
