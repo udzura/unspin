@@ -20,6 +20,9 @@ in_project do
   begin
     Timeout.timeout(45) do
       pid = run("exec", "sh", "-ec", "until test -s /dev/shm/started; do sleep 0.1; done; cat /dev/shm/started").strip
+      # Finish the provisioner's ext4 journal work before parking jbd2.
+      # The original command stays live and waits only on tmpfs.
+      run "exec", "sync"
       run "snapshot", "waiting"
       raise "waited for command exit" unless original.alive?
       run "fork", "waiting", "branch"
