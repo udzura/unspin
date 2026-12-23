@@ -45,6 +45,7 @@ jobs:
           test/exec
           test/snapshot
           test/fork
+          test/live-command
       - name: Install the generated formula from a temporary tap
         # Only redirect the URL. Homebrew must verify the release checksum.
         env:

@@ -7,7 +7,7 @@ console, run commands over vsock and shut it down from the same directory.
 
 [Fluxpinel](https://github.com/matz/spinel/tree/2fd3bb6c2de760604359e48ec71d78b7be4b95f2/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
-[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/edfb446565653f1b8000d43c2faed6c05a5e0b89)
+[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/9fcff3fd06eec2b6461ef578d652b74cde18c13e)
 and [Wardite](https://github.com/udzura/wardite/tree/v1.5.0-rc2) into one
 native executable. The guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
@@ -140,6 +140,10 @@ running VM. The replacement disk is installed only after the guest answers
 a command. A failed startup can leave the project stopped.
 
 The console shell, processes, RAM, guest listeners and disk state resume.
+You can take a snapshot from a second terminal while `unspin exec` is
+running. Once the command has received its input, a restored copy keeps
+running independently. Only the original client receives output and exit
+status from the source. Write results to guest files to use them in a fork.
 Reconnect host clients and external connections. Read-only shares still
 refer to live host files. The same directory and open file identities
 must remain available. Files modified outside the guest are not rolled back.
