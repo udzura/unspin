@@ -4,4 +4,4 @@ version = "0.1.0"
 
 [dependencies]
 wardite = { git = "https://github.com/udzura/wardite.git", ref = "v1.5.0-rc2" }
-wardite-unkernel = { git = "https://github.com/udzura/wardite-unkernel.git", ref = "codex/snapshot-commands" }
+wardite-unkernel = { git = "https://github.com/udzura/wardite-unkernel.git", ref = "main" }

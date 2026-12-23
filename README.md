@@ -7,7 +7,7 @@ console, run commands over vsock and shut it down from the same directory.
 
 [Fluxpinel](https://github.com/matz/spinel/tree/2fd3bb6c2de760604359e48ec71d78b7be4b95f2/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
-[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/0fcde9b342418dda6af434b181d7c463328a04ca)
+[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/bf48d4de41913ca85f4c373f419f2bc8e6a22f3d)
 and [Wardite](https://github.com/udzura/wardite/tree/v1.5.0-rc2) into one
 native executable. The guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
