@@ -22,7 +22,7 @@ module Unspin
       KWNET = File.join(ROOT, "bin/kwnet")
     else
       BINARY = File.join(ROOT, "build/bin/unspin-vm")
-      KWNET = File.join(ROOT, "vendor/packages/wardite-unkernel-0.3.0/build/kwnet")
+      KWNET = File.join(ROOT, "vendor/packages/wardite-unkernel-0.4.0/build/kwnet")
     end
     WASM = File.join(Images::DIRECTORY, "unkernel.wasm")
     ALPINE = File.join(Images::DIRECTORY, "alpine.erofs")

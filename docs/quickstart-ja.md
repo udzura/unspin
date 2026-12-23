@@ -4,7 +4,7 @@
 
 ソースから試す場合は [README の手順](../README.md#setup) で Spinel、Fluxpinel と `unspin` をビルドする。起動に使うのは `spin` がビルドした VM と `fluxpinel`。ゲストの設定は、作業ディレクトリの `Unfile` に Ruby で書く。
 
-既存環境ではゲストを停止し、リポジトリのルートで `./script/setup` を再実行する。`build/bin/unspin-vm --version` で [Wardite 1.5.0-rc2](https://github.com/udzura/wardite/releases/tag/v1.5.0-rc2) が表示されることを確認できる。VM 実行ファイルが変わると、次回の `unspin up` でカーネルを再変換する。
+既存環境ではゲストを停止し、リポジトリのルートで `./script/setup` を再実行する。`build/bin/unspin-vm --version` で `wardite-unkernel 0.4.0 / Wardite 1.5.0` と表示されることを確認する。VM 実行ファイルが変わると、次回の `unspin up` でカーネルを再変換する。
 
 ## 付属の例を試す
 

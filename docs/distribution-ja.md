@@ -42,7 +42,8 @@ GitHub Actions ではすべての PR と main への push で、Ubuntu 26.04 arm
 
 ## リリース
 
-1. 配布対象のコミットで `spin.toml` と `unspin --version` を照合する。
+1. `spin.toml` の `[package].version` と `lib/unspin/cli.rb` の `Unspin::VERSION` を同じ値に更新する。
+   `script/package-macos` はソース版と配布版の `--version` を `spin.toml` と照合し、不一致なら配布物を作成せずに停止する。
    Actions から対象のブランチまたはタグで `macOS arm64 package` を手動実行し、
    対象のコミットで上記のテストが通ったことを確認する。
 2. GitHub の同じコミットに対する `v<version>` の Release に、検証した

@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/macos.yml'
+      - 'spin.toml'
+      - 'spin.lock'
       - 'packaging/**'
       - 'script/package-macos'
       - 'script/setup'

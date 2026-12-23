@@ -27,11 +27,19 @@ export PATH="$stage/tools:$src/bin:$PATH"
 pkg-config --exists 'slirp >= 4.9' || { echo 'Install libslirp >= 4.9 and pkgconf' >&2; exit 1; }
 ./script/setup
 ruby test/prepare.rb
-version=$(./exe/unspin --version | awk '{print $2}')
+version=$(spin tree --json | ruby -rjson -e 'puts JSON.parse(STDIN.read).fetch("version")')
+check_version() {
+  actual=$("$1" --version)
+  if [ "$actual" != "unspin $version" ]; then
+    echo "Expected unspin $version from spin.toml, got '$actual' from $1" >&2
+    exit 1
+  fi
+}
+check_version ./exe/unspin
 tag=v$version
 name=unspin-$tag-macos-arm64
 out="$stage/$name"
-pkg=wardite-unkernel-0.3.0
+pkg=wardite-unkernel-0.4.0
 app="$stage/app"
 mkdir -p "$out/bin" "$out/licenses" "$out/libexec/bin" "$app/exe" "$app/vendor/packages/$pkg"
 cp -R lib "$app/"
@@ -52,7 +60,7 @@ cp "$src/fluxpinel/build/unspin/fluxpinel" "$out/bin/unspin"
 cp build/bin/unspin-vm "vendor/packages/$pkg/build/kwnet" "$out/libexec/bin/"
 cp README.md LICENSE "$out/"
 cp LICENSE "$out/licenses/unspin"
-cp vendor/packages/wardite-1.5.0-rc2/LICENSE "$out/licenses/wardite"
+cp vendor/packages/wardite-1.5.0/LICENSE "$out/licenses/wardite"
 cp "vendor/packages/$pkg/LICENSE" "$out/licenses/wardite-unkernel"
 cp "$src/LICENSE" "$out/licenses/spinel"
 cp "$src/fluxpinel/LICENSE" "$out/licenses/fluxpinel"
@@ -68,6 +76,7 @@ sample="$PWD/examples/alpine/Unfile"
 (
   cd "$stage/test"
   export PATH=/usr/bin:/bin
+  check_version "$out/bin/unspin"
   "$out/bin/unspin" init
   cmp "$sample" Unfile
   "$out/bin/unspin" validate
