@@ -5,7 +5,7 @@ require "open3"
 require "tmpdir"
 require "timeout"
 
-CLI = ENV.fetch("UNSPIN_CLI") { File.expand_path("../unspin", __dir__) }
+CLI = ENV.fetch("UNSPIN_CLI") { File.expand_path("../exe/unspin", __dir__) }
 
 def run(*args, code: 0, match: nil)
   out, err, status = Open3.capture3(CLI, *args)

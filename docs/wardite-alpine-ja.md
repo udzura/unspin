@@ -9,7 +9,7 @@
 | 初回の自動変換込み（1回） | 13.114 秒 | 256 MiB | 281 MiB |
 | WMIR 再利用（3回の中央値） | 4.971 秒 | 256 MiB | 281 MiB |
 
-この計測はイメージ取得後に行った。現行版では `./setup` 後、検証済みのカーネルと Alpine が `build/images/` にある状態で `UNSPIN_HOME=$(mktemp -d) ROUNDS=4 ruby benchmark/alpine.rb` を実行すると、[初回と再利用の記録](../benchmark/results/alpine-wmir-2026-12-22.jsonl) と同様に `prepared_on_up` で区別できる。メモリは常駐する VM 単体の値で、管理プロセスと初回の変換プロセスを除く。同じ設定で別途 `unspin-vm --compile-wmir` を実行した際の変換プロセスのピークは約 1.87 GiB。変換したファイルは約 89 MiB で、プロジェクト間で共有する。
+この計測はイメージ取得後に行った。現行版では `./script/setup` 後、検証済みのカーネルと Alpine が `build/images/` にある状態で `UNSPIN_HOME=$(mktemp -d) ROUNDS=4 ruby benchmark/alpine.rb` を実行すると、[初回と再利用の記録](../benchmark/results/alpine-wmir-2026-12-22.jsonl) と同様に `prepared_on_up` で区別できる。メモリは常駐する VM 単体の値で、管理プロセスと初回の変換プロセスを除く。同じ設定で別途 `unspin-vm --compile-wmir` を実行した際の変換プロセスのピークは約 1.87 GiB。変換したファイルは約 89 MiB で、プロジェクト間で共有する。
 
 ## Wasm を直接読み込んだ時点の比較
 
@@ -85,7 +85,7 @@ Apple M3 Pro、36 GiB、macOS 27.2.1 arm64。低電力モードは計測前後�
 [計測スクリプト](../benchmark/alpine.rb) は macOS 上で CRuby、`lsof`、`pgrep`、`ps`、`footprint` を使う。各試行で一時ディレクトリにサンプルをコピーし、空のデータディスクで起動して最後に停止する。ビルドは計測前に完了させた。OS のファイルキャッシュは消去していない。
 
 ```sh
-./setup
+./script/setup
 pmset -g | grep lowpowermode
 WARDITE_MIR_WORKERS=1 ROUNDS=4 ruby benchmark/alpine.rb > default.jsonl
 WARDITE_MIR_WORKERS=2 ROUNDS=4 ruby benchmark/alpine.rb > parallel.jsonl
@@ -94,4 +94,4 @@ WARDITE_MIR_WORKERS=2 ROUNDS=1 EXECS=100 ruby benchmark/alpine.rb > repeat-2.jso
 pmset -g | grep lowpowermode
 ```
 
-別の版と比較するときは各ディレクトリで `./setup` を済ませ、`ruby benchmark/alpine.rb ../rc1 ../pr130 .` のように信頼できるチェックアウトを並べる。今回は3構成の順序を毎回入れ替え、それから #134 の2並列を単独で測った。[全試行のデータ](../benchmark/results/alpine-2026-12-22.jsonl) の先頭の試行（各構成の `round=1`）は予備として集計から外した。末尾の `exec_mib` 付きの2行は100回連続実行の独立した測定。試行が少ないため、小さな時間差は参考値とする。
+別の版と比較するときは各ディレクトリで `./script/setup`（v0.1.0 以前は `./setup`）を済ませ、`ruby benchmark/alpine.rb ../rc1 ../pr130 .` のように信頼できるチェックアウトを並べる。今回は3構成の順序を毎回入れ替え、それから #134 の2並列を単独で測った。[全試行のデータ](../benchmark/results/alpine-2026-12-22.jsonl) の先頭の試行（各構成の `round=1`）は予備として集計から外した。末尾の `exec_mib` 付きの2行は100回連続実行の独立した測定。試行が少ないため、小さな時間差は参考値とする。

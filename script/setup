@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 for tool in spin spinel fluxpinel git; do
   command -v "$tool" >/dev/null || { echo "Missing $tool. See README.md." >&2; exit 1; }
 done
@@ -21,4 +21,4 @@ if ! spin build unspin-vm -- -O2 --jobs=2 --split-parts=6 >build/compile.log 2>&
   exit 1
 fi
 build/bin/unspin-vm --version
-./unspin --version
+./exe/unspin --version

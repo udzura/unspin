@@ -51,5 +51,5 @@ GitHub Actions では配布物の CLI を使ってコンソール、ディスク
 アーカイブから直接試す場合は Homebrew の実行時依存関係を用意し、展開先の
 `bin` を PATH に追加する。`libexec` は同じ場所に残す。
 アーカイブと Homebrew のどちらでも公開するコマンドは `bin/unspin` だけで、
-VM は `libexec/bin/unspin-vm` に配置する。ソースから `./setup` でビルドした場合は
+VM は `libexec/bin/unspin-vm` に配置する。ソースから `./script/setup` でビルドした場合は
 従来どおり `build/bin/unspin-vm` を使う。

@@ -45,13 +45,14 @@ cd ..
 ```sh
 git clone https://github.com/udzura/unspin.git
 cd unspin
-./setup
-export PATH="$PWD:$PATH"
+./script/setup
+export PATH="$PWD/exe:$PATH"
 ```
 
-Setup vendors the locked packages and compiles `build/bin/unspin-vm`. Rerun setup after an
-upgrade with the guest stopped. Keep both PATH entries in new shells.
-Neither the CLI nor the running VM needs a separate CRuby install.
+The source CLI is `exe/unspin`. The setup script vendors the locked packages
+and compiles `build/bin/unspin-vm`. Stop the guest before rerunning it
+after an upgrade. Keep both PATH entries in new shells. Neither the CLI
+nor the running VM needs a separate CRuby install.
 
 After setup, `build/bin/unspin-vm --version` should report Wardite
 `1.5.0-rc2`. The next `unspin up` rebuilds the prepared kernel if the VM
@@ -236,7 +237,7 @@ detachment, binary output, exit status, persistence and provisioning failures. T
 On macOS, run `ruby benchmark/alpine.rb` after setup to measure boot,
 VM memory and guest commands. Each run uses a temporary project with
 a fresh disk and prints one JSON record. `prepared_on_up` indicates whether
-`up_ms` includes compilation. Run `./unspin prepare` first to measure only
+`up_ms` includes compilation. Run `./exe/unspin prepare` first to measure only
 boots with a prepared kernel. See the
 [measurements and comparison procedure](docs/wardite-alpine-ja.md).
 

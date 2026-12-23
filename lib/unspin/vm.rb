@@ -4,8 +4,13 @@ module Unspin
   # Inside the packaged CLI, __dir__ points into Fluxpinel's virtual file
   # table. RbConfig.ruby resolves the actual binary, including Homebrew links.
   BUNDLED = !defined?(Unspin::BUNDLED_UNFILE).nil?
-  COMMAND = BUNDLED ? RbConfig.ruby : File.expand_path("../../unspin", __dir__)
-  ROOT = BUNDLED ? File.expand_path("../libexec", File.dirname(COMMAND)) : File.dirname(COMMAND)
+  if BUNDLED
+    COMMAND = RbConfig.ruby
+    ROOT = File.expand_path("../libexec", File.dirname(COMMAND))
+  else
+    ROOT = File.expand_path("../..", __dir__)
+    COMMAND = File.join(ROOT, "exe/unspin")
+  end
 end
 
 require_relative "images"
@@ -34,7 +39,7 @@ module Unspin
     def self.check_build
       return if File.executable?(BINARY)
       raise "missing unspin-vm. Reinstall unspin" if BUNDLED
-      raise "missing unspin-vm. Run ./setup in #{ROOT}"
+      raise "missing unspin-vm. Run ./script/setup in #{ROOT}"
     end
 
     def self.check_network

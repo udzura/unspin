@@ -3,7 +3,7 @@
 require "tmpdir"
 require "open3"
 
-CLI = ENV.fetch("UNSPIN_CLI") { File.expand_path("../unspin", __dir__) }
+CLI = ENV.fetch("UNSPIN_CLI") { File.expand_path("../exe/unspin", __dir__) }
 
 def run(*args, success: true)
   out, error, status = Open3.capture3(CLI, *args)
