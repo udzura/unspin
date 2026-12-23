@@ -1,0 +1,86 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "integration"
+
+def contents(root)
+  Dir.glob("**/*", base: root).to_h do |name|
+    path = File.join(root, name)
+    raise "unexpected symlink: #{path}" if File.symlink?(path)
+    [name, File.directory?(path) ? nil : File.binread(path)]
+  end
+end
+
+source = contents(File.expand_path("../skills/unspin", __dir__))
+codex = ".agents/skills/unspin"
+claude = ".claude/skills/unspin"
+
+in_project do
+  File.write("Unfile", 'raise "unexpected Unfile evaluation"')
+  run "install-skill"
+  [codex, claude].each do |dir|
+    raise "incomplete install: #{dir}" unless contents(dir) == source
+  end
+  raise "created VM state" if File.exist?(".unspin")
+  original = File.stat("#{codex}/SKILL.md")
+  run "install-skill"
+  raise "replaced identical skill" unless File.stat("#{codex}/SKILL.md").ino == original.ino
+end
+
+in_project do
+  run "install-skill", "--agent", success: false
+  run "install-skill", "--agent", "unknown", success: false
+  run "install-skill", "--force", success: false
+  raise "invalid options wrote files" unless Dir.empty?(".")
+  run "install-skill", "--agent", "claude-code"
+  raise "wrong target" if File.exist?(".agents")
+  path = "#{claude}/references/commands.md"
+  File.write(path, "local edits")
+  run "install-skill", success: false
+  raise "lost edits or partial install" unless File.read(path) == "local edits" && !File.exist?(".agents")
+  run "install-skill", "--agent", "codex"
+  raise "missing Codex skill" unless contents(codex) == source
+end
+
+in_project do
+  Dir.mkdir("outside")
+  File.symlink("outside", ".claude")
+  run "install-skill", success: false
+  raise "followed directory link" unless Dir.empty?("outside") && !File.exist?(".agents")
+  run "install-skill", "--agent", "codex"
+  path = "#{codex}/SKILL.md"
+  File.unlink(path)
+  File.symlink("missing", path)
+  run "install-skill", "--agent", "codex", success: false
+  raise "replaced link" unless File.symlink?(path)
+end
+
+in_project do
+  # Keep user installs separate from the checkout and the shared image cache.
+  home = File.expand_path("user home")
+  Dir.mkdir(home)
+  ENV["UNSPIN_HOME"] = File.expand_path("cache")
+  ENV["HOME"] = "relative"
+  run "install-skill", "--global", success: false
+  ENV["HOME"] = home
+  run "install-skill", "--global", "--global", success: false
+  run "install-skill", "--global", "--agent", "unknown", success: false
+  raise "invalid options wrote to home" unless Dir.empty?(home)
+  File.symlink(Dir.pwd, "#{home}/.claude")
+  run "install-skill", "--global", success: false
+  raise "partial user install" if File.exist?("#{home}/.agents")
+  File.unlink("#{home}/.claude")
+  run "install-skill", "--agent", "codex", "--global"
+  raise "unexpected agent" if File.exist?("#{home}/.claude")
+  raise "missing user skill" unless contents("#{home}/#{codex}") == source
+  run "install-skill", "--global"
+  run "install-skill", "--global", "--agent", "claude-code"
+  raise "missing user skill" unless contents("#{home}/#{claude}") == source
+  raise "wrote outside home" unless Dir.children(".") == ["user home"]
+  File.write("#{home}/#{codex}/SKILL.md", "local edits")
+  run "install-skill", "--global", success: false
+  run "install-skill"
+  raise "project install changed home" unless File.read("#{home}/#{codex}/SKILL.md") == "local edits"
+  raise "missing project skill" unless contents(codex) == source && contents(claude) == source
+end
+puts "Project and user skill installation, contents, agent selection and conflict checks OK"

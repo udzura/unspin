@@ -39,6 +39,11 @@ cp -R "vendor/packages/$pkg/lib" "$app/vendor/packages/$pkg/"
 # Keep the sample in sync with the source CLI. User Unfiles still use load.
 ruby -e 'puts "module Unspin", "  BUNDLED_UNFILE = #{File.read(ARGV.first).dump}.freeze", "end"' \
   examples/alpine/Unfile > "$app/main.rb"
+# Keep the skill in the executable and load its contents only on install.
+ruby -r ./lib/unspin/skill -e '
+  files = Unspin::Skill.files("skills/unspin")
+  puts "module Unspin", "  BUNDLED_SKILL = #{files.inspect}.freeze", "end"
+' > "$app/lib/unspin/bundled_skill.rb"
 cp exe/unspin "$app/exe/unspin.rb"
 echo 'require_relative "exe/unspin"' >> "$app/main.rb"
 make -C "$src/fluxpinel" -f Makefile -f "$PWD/packaging/unspin.mk" -j"$jobs" \

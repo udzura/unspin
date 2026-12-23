@@ -22,7 +22,7 @@ test/package build/dist/*.tar.gz
 
 | パス | 役割 |
 | --- | --- |
-| `bin/unspin` | Fluxpinel、標準ライブラリ、管理用の Ruby コード、サンプル Unfile を内蔵する CLI |
+| `bin/unspin` | Fluxpinel、標準ライブラリ、管理用の Ruby コード、サンプル Unfile、`skills/unspin` のスキル一式を内蔵する CLI |
 | `libexec/bin/unspin-vm` | Spinel でコンパイルした VM と WMIR 変換処理 |
 | `libexec/bin/kwnet` | libslirp を使うネットワーク用ヘルパー |
 

@@ -18,7 +18,8 @@ without SSH or a guest network.
 
 With Homebrew libffi, libslirp and openssl@3 installed, extract the release archive and
 add its `bin` directory to PATH. Keep `libexec` next to `bin`.
-`bin/unspin` embeds Fluxpinel, the Ruby controller and the example Unfile.
+`bin/unspin` embeds Fluxpinel, the Ruby controller, the example Unfile and
+the agent skill.
 It resolves `libexec/bin/unspin-vm` and `libexec/bin/kwnet` relative to
 the installed executable, including when launched through a symlink.
 The project Unfile is still loaded at runtime.
@@ -400,6 +401,47 @@ Prefix one absolute guest path with `:`. Copying runs as the Alpine user
 over vsock and does not need a share. Specify a file name on both sides.
 Files are buffered in memory and replaced on success. This command copies
 contents only, without modes, ownership or directory trees.
+
+## Use unspin with an AI agent
+
+The [unspin skill](skills/unspin/SKILL.md) helps an agent select a VM,
+run checks in Alpine, collect files and fork a snapshot for parallel work.
+From the project directory, install the skill for both Codex and Claude
+Code with a single command.
+
+```sh
+unspin install-skill
+```
+
+For all projects of the current user, run `unspin install-skill --global`
+from any directory. Both modes copy the skill and its references.
+
+| Scope | Codex | Claude Code |
+| --- | --- | --- |
+| Current project (default) | `.agents/skills/unspin/` | `.claude/skills/unspin/` |
+| Current user (`--global`) | `~/.agents/skills/unspin/` | `~/.claude/skills/unspin/` |
+
+Add `--agent codex` or `--agent claude-code` to either command to install
+just one copy, e.g. `unspin install-skill --global --agent codex`.
+Installation runs offline, needs no Node.js and neither loads an Unfile
+nor starts a guest. The macOS package includes the skill, so no source
+checkout is needed.
+
+Running the command again leaves matching copies alone. It refuses to
+overwrite a different copy or follow a symlink. To upgrade, review and
+move aside the old skill directory first.
+
+For an older CLI without `install-skill`, you can use a local checkout
+of this repository with the skills CLI.
+
+```sh
+npx skills add /path/to/unspin --skill unspin --agent codex claude-code
+```
+
+If `unspin --help` lists `--name` and `--target`, try this Codex prompt
+in a project with a trusted Unfile.
+
+> Use $unspin to run a smoke test in a new Alpine VM and halt only that VM.
 
 ## Development
 

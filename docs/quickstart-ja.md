@@ -276,3 +276,33 @@ end
 この例では `Unfile` と同じディレクトリに `setup.sh` を用意する。プロビジョナーは毎回の起動時に記述順にゲストの `/bin/sh -eu -s` で実行される。既定は root、`privileged: false` の場合は一般ユーザー。起動中にスクリプトを直したら `unspin provision` で再実行できる。初回起動中にスクリプトが失敗した場合は停止し、終了コードを返す。
 
 `persistent` は既定で `true`。`/home/user` 以下は既定の VM では `.unspin/data.ext4` に保存される。このディレクトリは Git に含めず、移動する前に必ずゲストを停止する。ゲストのネットワークや SSH の設定は不要。
+
+## AI エージェントから使う
+
+[unspin スキル](../skills/unspin/SKILL.md) を使うと、ゲスト内でのテストや結果の回収、スナップショットからの VM の分岐をエージェントに頼める。利用するプロジェクトのディレクトリで次のコマンドを実行する。
+
+```sh
+unspin install-skill
+```
+
+カレントディレクトリの `.agents/skills/unspin/`（Codex）と `.claude/skills/unspin/`（Claude Code）にスキル一式をコピーする。
+
+実行ユーザーの全プロジェクトで使う場合は、任意のディレクトリで次のコマンドを実行する。ホームの `~/.agents/skills/unspin/` と `~/.claude/skills/unspin/` に導入する。
+
+```sh
+unspin install-skill --global
+```
+
+どちらの場合も `--agent codex` または `--agent claude-code` を付けると片方だけに導入できる。例えば `unspin install-skill --global --agent codex` は実行ユーザーの Codex 用だけに導入する。
+
+配布版にはスキルを同梱している。Node.js やネット接続は不要で、Unfile の評価や VM の起動も行わない。同じ内容なら再実行しても変更しない。異なる内容やシンボリックリンクがある場合は上書きせずに停止する。更新時は既存のスキルを確認して退避しておく。
+
+古い CLI で `install-skill` が使えない場合は、手元にこのリポジトリを用意し、次の `/path/to/unspin` をそのパスに置き換えて実行する。
+
+```sh
+npx skills add /path/to/unspin --skill unspin --agent codex claude-code
+```
+
+`unspin --help` に `--name` と `--target` があれば、信頼できる Unfile があるプロジェクトで、例えば Codex に次のように依頼できる。
+
+> $unspin で新しい VM を 1 台起動し、Alpine のバージョンを確認して、今回起動した VM だけを停止して。

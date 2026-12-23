@@ -1,0 +1,4 @@
+interface:
+  display_name: "unspin"
+  short_description: "Run Alpine guests and fork snapshots with unspin"
+  default_prompt: "Use $unspin to run a smoke test in a new Alpine instance and halt only that instance when finished."
