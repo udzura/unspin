@@ -3,6 +3,7 @@
 require_relative "../../vendor/packages/wardite-unkernel-0.3.0/lib/wardite/unkernel"
 
 require_relative "snapshots"
+require_relative "ports"
 
 module Unspin
   # One daemon owns the serial terminal, the guest, and the vsock endpoints.
@@ -100,14 +101,16 @@ module Unspin
         # A boot failure closes the serial port.
       end
       begin
-        @vm = Wardite::Unkernel.boot(
-          host_command: [VM::BINARY, kernel, VM::ALPINE],
-          data: disk, restore: restore,
-          share: @config["share"], share_target: @config["share_target"],
-          net: @config.fetch("network"), forwards: @config.fetch("forwards").to_h,
-          kwnet_path: BUNDLED ? VM::KWNET : nil,
-          console_io: slave, log: STDERR, timeout: 180
-        )
+        @config["ports"] = Ports.bind(@config.fetch("forwards")) do |ports|
+          @vm = Wardite::Unkernel.boot(
+            host_command: [VM::BINARY, kernel, VM::ALPINE],
+            data: disk, restore: restore,
+            share: @config["share"], share_target: @config["share_target"],
+            net: @config.fetch("network"), forwards: ports,
+            kwnet_path: BUNDLED ? VM::KWNET : nil,
+            console_io: slave, log: STDERR, timeout: 180
+          )
+        end
       ensure
         signal.close
         slave.close
@@ -127,7 +130,9 @@ module Unspin
     end
 
     def status
-      "running: #{@config.fetch('name')} (#{@config.fetch('image')})\n"
+      text = +"running: #{@config.fetch('name')} (#{@config.fetch('image')})\n"
+      @config.fetch("ports").each { |host, guest| text << "TCP 127.0.0.1:#{host} -> #{guest}\n" }
+      text
     end
 
     def result(code = 0, out = "", err = "")

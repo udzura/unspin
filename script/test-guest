@@ -9,6 +9,7 @@ test/network
 test/share
 test/copy
 test/forward
+test/auto-ports
 test/management
 test/instances
 test/diagnostics

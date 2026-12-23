@@ -1,0 +1,77 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+require "timeout"
+require_relative "integration"
+require_relative "../lib/unspin/ports"
+
+# Exercise the race at the kwnet handoff deterministically.
+attempts = 0
+Unspin::Ports.bind([["auto", 8080]]) do |ports|
+  attempts += 1
+  raise IOError, "cannot bind TCP port 127.0.0.1:#{ports.keys.first}" if attempts == 1
+end
+raise "missed retry" unless attempts == 2
+attempts = 0
+begin
+  Unspin::Ports.bind([[9000, 8080], ["auto", 8081]]) do
+    attempts += 1
+    raise IOError, "cannot bind TCP port 127.0.0.1:9000"
+  end
+rescue IOError
+  raise "retried fixed port" unless attempts == 1
+end
+
+in_project do
+  ["guest: :auto, host: 80", "guest: 0, host: :auto", "guest: 80, host: 'auto'",
+   "guest: 80, host: :auto; c.vm.network = false"].each do |rule|
+    File.write("Unfile", "Unspin.configure { |c| c.vm.forward #{rule} }")
+    run "validate", success: false
+  end
+  File.write("Unfile", <<~'RUBY')
+    Unspin.configure do |c|
+      c.vm.template :web do |vm|
+        vm.forward guest: 8080, host: :auto
+        vm.forward guest: 8081, host: :auto
+        vm.provision :shell, inline: <<~SH
+          for port in 8080 8081; do
+            nc -lk -p "$port" -e /bin/cat </dev/null >/dev/null 2>&1 &
+          done
+        SH
+      end
+    end
+  RUBY
+  names = %w[one two]
+  begin
+    names.map { |id| Thread.new { run "up", "--template", "web", "--name", id, "--quiet" } }.each(&:value)
+    rows = JSON.parse(run("ps", "--json"))
+    raise rows.inspect unless rows.map { |r| r["name"] } == names
+    hosts = []
+    rows.each do |row|
+      name = row.fetch("name")
+      status = run("status", "--target", name)
+      ports = row.fetch("ports")
+      raise "dropped forwarding rule" unless ports.map(&:last) == [8080, 8081]
+      Timeout.timeout(20) do
+        sleep 0.1 until run("exec", "--target", name, "netstat", "-lnt").scan(/:808[01] /).size == 2
+        ports.each do |host, guest|
+          raise status unless status.include?("127.0.0.1:#{host} -> #{guest}")
+          hosts << host
+          TCPSocket.open("127.0.0.1", host) do |client|
+            client.puts "#{name} #{guest}"
+            raise "no echo" unless client.gets == "#{name} #{guest}\n"
+          end
+        end
+      end
+    end
+    raise "reused a port" unless hosts.uniq.size == 4
+    run "halt", "--target", "one"
+    row = JSON.parse(run("ps", "--json")).first
+    raise "stale bindings" unless row["ports"] == []
+    hosts.take(2).each { |port| TCPServer.open("127.0.0.1", port, &:close) }
+  ensure
+    names.each { |id| run "halt", "--target", id }
+  end
+end
+puts "Concurrent automatic TCP forwarding, bind retry, reporting and cleanup OK"

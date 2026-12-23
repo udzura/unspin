@@ -72,7 +72,7 @@ module Unspin
 
     # Publish only once the guest is ready. Never persist provisioner bodies.
     def record(config)
-      info = {"template" => config.fetch("template"), "ports" => config.fetch("forwards")}
+      info = {"template" => config.fetch("template"), "ports" => config.fetch("ports")}
       Tempfile.create(".instance", dir) do |file|
         file.write(JSON.generate(info))
         file.close

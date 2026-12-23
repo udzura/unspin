@@ -17,7 +17,7 @@ module Unspin
       @image = "alpine"
       @name = "unspin"
       @persistent = true
-      @forwards = {}
+      @forwards = []
       @scripts = []
     end
 
@@ -35,11 +35,14 @@ module Unspin
     end
 
     def forward(guest:, host:)
-      unless [host, guest].all? { |port| port.is_a?(Integer) && port.between?(1, 65_535) }
-        raise ArgumentError, "expected TCP ports from 1 to 65535"
+      ports = host == :auto ? [guest] : [host, guest]
+      unless ports.all? { |port| port.is_a?(Integer) && port.between?(1, 65_535) }
+        raise ArgumentError, "expected TCP ports from 1 to 65535 or host: :auto"
       end
-      raise ArgumentError, "duplicate host port #{host}" if @forwards.key?(host)
-      @forwards[host] = guest
+      if host != :auto && @forwards.any? { |pair| pair.first == host }
+        raise ArgumentError, "duplicate host port #{host}"
+      end
+      @forwards << [host == :auto ? "auto" : host, guest]
     end
 
     def share(host, guest = "/mnt/host", readonly: true)
@@ -75,7 +78,7 @@ module Unspin
       raise ArgumentError, "persistent must be true or false" unless persistent == true || persistent == false
       raise ArgumentError, "cannot forward ports with network disabled" if !network && !@forwards.empty?
       {"name" => name, "image" => image, "persistent" => persistent,
-       "network" => network, "forwards" => @forwards.to_a,
+       "network" => network, "forwards" => @forwards,
        "scripts" => scripts, "share" => @share,
        "share_target" => @share_target}
     end
