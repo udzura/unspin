@@ -87,6 +87,30 @@ Unfile は読み直すが、プロビジョニングは実行しない。
 秘密情報を含み得るため公開せず、信頼できる保存データだけを使う。
 `halt` や `destroy` 後も再利用できる。不要になったら `unspin snapshot --delete ready` で削除する。
 
+## 同じ保存状態から複数の VM を作成する
+
+保存元のプロジェクトで実行する。保存元は起動中でも停止中でもよい。
+作成先にはまだ存在しないディレクトリを指定する。
+
+```sh
+unspin fork ready agent-1
+unspin fork ready agent-2
+(cd agent-1 && unspin exec sh -c 'echo one > /dev/shm/key')
+(cd agent-2 && unspin exec cat /dev/shm/key)  # original
+(cd agent-1 && unspin halt)
+(cd agent-2 && unspin halt)
+```
+
+各ディレクトリに独立した Unfile、管理ソケット、書き込み領域を作る。
+ホスト名や boot ID は保存時と同じ。起動後に元の保存データを削除しても動作する。
+各ディレクトリで `snapshot`、`restore`、`destroy` も使える。
+`halt` の後の `up` は各プロジェクトのディスクから新規起動する。
+
+読み取り専用の共有先があれば、生成する Unfile に同じホストの絶対パスを記録する。
+プロビジョニングと元の転送ポートは引き継がない。ネットワーク有効時は
+`unspin fork ready agent-3 --forward 18081:9000` のように転送を指定できる。
+複数設定する場合は `--forward` を繰り返す。起動失敗時は作成先の `.unspin/host.log` を確認する。
+
 ## パイプ入力とゲストの root 権限
 
 ```sh

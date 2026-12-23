@@ -150,6 +150,34 @@ sensitive local data. Only restore snapshots you trust. Each save is
 reusable and survives `halt` and `destroy`. Run `test/snapshot` from a
 source build with networking enabled to exercise the full lifecycle.
 
+## Fork a snapshot
+
+From the source project, choose new directory names. The source VM can
+be running or stopped.
+
+```sh
+unspin fork ready agent-1
+unspin fork ready agent-2
+(cd agent-1 && unspin exec sh -c 'echo one > /dev/shm/key')
+(cd agent-2 && unspin exec cat /dev/shm/key)  # original
+(cd agent-1 && unspin halt)
+(cd agent-2 && unspin halt)
+```
+
+Each directory has its own Unfile, VM, control socket and writable storage.
+The guest starts at the saved point, including its hostname and boot ID.
+Changes to processes or files inside a fork stay local to it. Deleting the
+source snapshot after startup leaves both forks usable. Use `snapshot`,
+`restore` and `destroy` from inside each project as usual. An ordinary
+`up` after a halt cold boots that project's disk.
+
+Forks share the same read-only host directory if configured. The generated
+Unfile uses its absolute path and omits provisioning and the original host
+port bindings. For a networked guest listening on port 9000, use
+`unspin fork ready agent-3 --forward 18081:9000` to reach that instance
+on 127.0.0.1 port 18081. Repeat `--forward` for other ports. A failed
+startup leaves the new project and host log for diagnosis.
+
 ## Unfile
 
 ```ruby
