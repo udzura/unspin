@@ -1,0 +1,57 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "integration"
+
+def contents(root)
+  Dir.glob("**/*", base: root).to_h do |name|
+    path = File.join(root, name)
+    raise "unexpected symlink: #{path}" if File.symlink?(path)
+    [name, File.directory?(path) ? nil : File.binread(path)]
+  end
+end
+
+source = contents(File.expand_path("../skills/unspin", __dir__))
+codex = ".agents/skills/unspin"
+claude = ".claude/skills/unspin"
+
+in_project do
+  File.write("Unfile", 'raise "unexpected Unfile evaluation"')
+  run "install-skill"
+  [codex, claude].each do |dir|
+    raise "incomplete install: #{dir}" unless contents(dir) == source
+  end
+  raise "created VM state" if File.exist?(".unspin")
+  original = File.stat("#{codex}/SKILL.md")
+  run "install-skill"
+  raise "replaced identical skill" unless File.stat("#{codex}/SKILL.md").ino == original.ino
+end
+
+in_project do
+  run "install-skill", "--agent", success: false
+  run "install-skill", "--agent", "unknown", success: false
+  run "install-skill", "--force", success: false
+  raise "invalid options wrote files" unless Dir.empty?(".")
+  run "install-skill", "--agent", "claude-code"
+  raise "wrong target" if File.exist?(".agents")
+  path = "#{claude}/references/commands.md"
+  File.write(path, "local edits")
+  run "install-skill", success: false
+  raise "lost edits or partial install" unless File.read(path) == "local edits" && !File.exist?(".agents")
+  run "install-skill", "--agent", "codex"
+  raise "missing Codex skill" unless contents(codex) == source
+end
+
+in_project do
+  Dir.mkdir("outside")
+  File.symlink("outside", ".claude")
+  run "install-skill", success: false
+  raise "followed directory link" unless Dir.empty?("outside") && !File.exist?(".agents")
+  run "install-skill", "--agent", "codex"
+  path = "#{codex}/SKILL.md"
+  File.unlink(path)
+  File.symlink("missing", path)
+  run "install-skill", "--agent", "codex", success: false
+  raise "replaced link" unless File.symlink?(path)
+end
+puts "Project skill installation, contents, agent selection and conflict checks OK"

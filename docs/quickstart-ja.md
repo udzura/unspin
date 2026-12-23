@@ -279,9 +279,17 @@ end
 
 ## AI エージェントから使う
 
-[unspin スキル](../skills/unspin/SKILL.md) を使うと、ゲスト内でのテストや結果の回収、スナップショットからの VM の分岐をエージェントに頼める。CLI は別途用意する。
+[unspin スキル](../skills/unspin/SKILL.md) を使うと、ゲスト内でのテストや結果の回収、スナップショットからの VM の分岐をエージェントに頼める。利用するプロジェクトのディレクトリで次のコマンドを実行する。
 
-Codex や Claude Code を使うプロジェクトで、`/path/to/unspin` をこのリポジトリの手元のパスに置き換えて実行する。`--agent` の後には使うエージェントだけを指定する。
+```sh
+unspin install-skill
+```
+
+カレントディレクトリの `.agents/skills/unspin/`（Codex）と `.claude/skills/unspin/`（Claude Code）にスキル一式をコピーする。片方だけに導入する場合は `--agent codex` または `--agent claude-code` を付ける。
+
+配布版にはスキルを同梱している。Node.js やネット接続は不要で、Unfile の評価や VM の起動も行わない。同じ内容なら再実行しても変更しない。異なる内容やシンボリックリンクがある場合は上書きせずに停止する。更新時は既存のスキルを確認して退避しておく。
+
+古い CLI で `install-skill` が使えない場合は、手元にこのリポジトリを用意し、次の `/path/to/unspin` をそのパスに置き換えて実行する。
 
 ```sh
 npx skills add /path/to/unspin --skill unspin --agent codex claude-code

@@ -4,6 +4,7 @@ unset UNSPIN_VM
 cd "$(dirname "$0")/.."
 
 ruby test/boot_log.rb
+test/install-skill
 test/lifecycle
 test/network
 test/share

@@ -29,6 +29,11 @@ libexec/bin/kwnet
 libexec/bin/unspin-vm"
 )
 unspin --version
+unspin install-skill
+unspin install-skill
+test -s .agents/skills/unspin/SKILL.md
+test -s .agents/skills/unspin/references/commands.md
+diff -r .agents/skills/unspin .claude/skills/unspin
 unspin doctor
 unspin init
 unspin validate

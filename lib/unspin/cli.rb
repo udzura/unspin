@@ -13,6 +13,7 @@ module Unspin
       Instance commands accept --target NAME after COMMAND (UNSPIN_VM or default).
         ps [--json]     List running and stopped instances
         init            Write a sample Unfile in the current directory
+        install-skill [--agent codex|claude-code]   Install the project skill (default: both)
         validate [--template NAME]    Check the Unfile or a specific template
         prepare         Fetch Alpine and prepare its kernel without starting a VM
         up [--template NAME] [--name NAME] [--quiet]    Start an instance
@@ -38,6 +39,10 @@ module Unspin
 
     def run(args)
       command = args.shift
+      if command == "install-skill"
+        require_relative "skill"
+        return Skill.install(args)
+      end
       select_instance(command, args)
       if command == "ps"
         raise ArgumentError, "usage: unspin ps [--json]" unless args.empty? || args == ["--json"]

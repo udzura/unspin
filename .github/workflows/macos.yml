@@ -7,6 +7,9 @@ on:
       - 'script/package-macos'
       - 'script/setup'
       - 'script/build-network'
+      - 'lib/unspin/skill.rb'
+      - 'skills/unspin/**'
+      - 'test/install-skill'
       - 'test/package'
   workflow_dispatch:
 
