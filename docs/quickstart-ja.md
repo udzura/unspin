@@ -285,7 +285,15 @@ end
 unspin install-skill
 ```
 
-カレントディレクトリの `.agents/skills/unspin/`（Codex）と `.claude/skills/unspin/`（Claude Code）にスキル一式をコピーする。片方だけに導入する場合は `--agent codex` または `--agent claude-code` を付ける。
+カレントディレクトリの `.agents/skills/unspin/`（Codex）と `.claude/skills/unspin/`（Claude Code）にスキル一式をコピーする。
+
+実行ユーザーの全プロジェクトで使う場合は、任意のディレクトリで次のコマンドを実行する。ホームの `~/.agents/skills/unspin/` と `~/.claude/skills/unspin/` に導入する。
+
+```sh
+unspin install-skill --global
+```
+
+どちらの場合も `--agent codex` または `--agent claude-code` を付けると片方だけに導入できる。例えば `unspin install-skill --global --agent codex` は実行ユーザーの Codex 用だけに導入する。
 
 配布版にはスキルを同梱している。Node.js やネット接続は不要で、Unfile の評価や VM の起動も行わない。同じ内容なら再実行しても変更しない。異なる内容やシンボリックリンクがある場合は上書きせずに停止する。更新時は既存のスキルを確認して退避しておく。
 

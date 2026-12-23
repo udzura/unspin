@@ -13,7 +13,8 @@ module Unspin
       Instance commands accept --target NAME after COMMAND (UNSPIN_VM or default).
         ps [--json]     List running and stopped instances
         init            Write a sample Unfile in the current directory
-        install-skill [--agent codex|claude-code]   Install the project skill (default: both)
+        install-skill [--global] [--agent codex|claude-code]
+                          Install for both agents here or use --global for your home directory
         validate [--template NAME]    Check the Unfile or a specific template
         prepare         Fetch Alpine and prepare its kernel without starting a VM
         up [--template NAME] [--name NAME] [--quiet]    Start an instance

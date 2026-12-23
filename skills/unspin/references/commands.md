@@ -14,7 +14,8 @@ None of these commands starts or requires a running VM.
 | `unspin doctor` | Check the runtime, helpers and cache offline. A failed check returns nonzero. Missing first downloads are informational. |
 | `unspin prepare` | Fetch and verify images as needed and compile the shared kernel ahead of time. No Unfile required. The first boot also does this. |
 | `unspin init` | Create a sample Unfile in the current directory. Refuse to overwrite an existing file. |
-| `unspin install-skill` | Copy the bundled skill into the current project's Codex and Claude Code skill directories. Use `--agent codex` or `--agent claude-code` for one. No Unfile or network needed. Existing copies with different contents are preserved. |
+| `unspin install-skill` | Copy the skill into the current project's Codex and Claude Code skill directories. No Unfile or network needed. |
+| `unspin install-skill --global` | Install for the current user under `~/.agents/skills/unspin/` and `~/.claude/skills/unspin/`. In either scope, use `--agent codex` or `--agent claude-code` for one agent. Different existing copies are preserved. |
 | `unspin validate` | Execute the **trusted Unfile on the host** and validate all templates. The printed provisioner count is for `default`. |
 | `unspin validate --template web` | Validate the selected template and report its image and provisioner count. The whole Unfile still executes. |
 

@@ -25,13 +25,19 @@ module Unspin
     end
 
     def self.install(args)
-      if args.empty?
-        paths = DESTINATIONS.values
-      elsif args.size == 2 && args.first == "--agent" && DESTINATIONS.key?(args.last)
-        paths = [DESTINATIONS.fetch(args.last)]
-      else
-        raise ArgumentError, "usage: unspin install-skill [--agent codex|claude-code]"
+      home = agent = nil
+      until args.empty?
+        flag = args.shift
+        if flag == "--global" && !home
+          home = Dir.home
+          raise "expected an absolute home directory" unless home.start_with?("/")
+        elsif flag == "--agent" && !agent && DESTINATIONS.key?(args.first)
+          agent = args.shift
+        else
+          raise ArgumentError, "usage: unspin install-skill [--global] [--agent codex|claude-code]"
+        end
       end
+      paths = agent ? [DESTINATIONS.fetch(agent)] : DESTINATIONS.values
 
       if BUNDLED
         require_relative "bundled_skill"
@@ -41,13 +47,14 @@ module Unspin
         contents = files(File.join(ROOT, "skills/unspin"))
       end
 
-      # Check all destinations before creating either copy. Never follow
-      # project links into another checkout or a user's personal skills.
-      pending = paths.reject do |path|
-        next false unless directory?(path)
+      # Check all destinations before creating either copy. Reject symlinks
+      # below the selected project or home directory.
+      pending = paths.filter_map do |relative|
+        path = home ? File.join(home, relative) : relative
+        next path unless directory?(home || ".", relative)
         raise "skill differs at #{path}. Move it aside before installing" unless files(path) == contents
         puts "Already installed: #{path}"
-        true
+        nil
       end
       pending.each do |path|
         parent = File.dirname(path)
@@ -66,8 +73,8 @@ module Unspin
       0
     end
 
-    def self.directory?(path)
-      current = "."
+    def self.directory?(root, path)
+      current = root
       path.split("/").each do |part|
         current = File.join(current, part)
         raise "expected a directory at #{current}" unless File.lstat(current).directory?

@@ -413,12 +413,19 @@ Code with a single command.
 unspin install-skill
 ```
 
-This copies the skill and its references into `.agents/skills/unspin/`
-and `.claude/skills/unspin/` under the current directory. To install just
-one copy, use `unspin install-skill --agent codex` or
-`unspin install-skill --agent claude-code`. It runs offline, needs no
-Node.js and neither loads an Unfile nor starts a guest. The macOS
-package includes the skill, so no source checkout is needed.
+For all projects of the current user, run `unspin install-skill --global`
+from any directory. Both modes copy the skill and its references.
+
+| Scope | Codex | Claude Code |
+| --- | --- | --- |
+| Current project (default) | `.agents/skills/unspin/` | `.claude/skills/unspin/` |
+| Current user (`--global`) | `~/.agents/skills/unspin/` | `~/.claude/skills/unspin/` |
+
+Add `--agent codex` or `--agent claude-code` to either command to install
+just one copy, e.g. `unspin install-skill --global --agent codex`.
+Installation runs offline, needs no Node.js and neither loads an Unfile
+nor starts a guest. The macOS package includes the skill, so no source
+checkout is needed.
 
 Running the command again leaves matching copies alone. It refuses to
 overwrite a different copy or follow a symlink. To upgrade, review and

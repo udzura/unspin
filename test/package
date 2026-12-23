@@ -34,6 +34,9 @@ unspin install-skill
 test -s .agents/skills/unspin/SKILL.md
 test -s .agents/skills/unspin/references/commands.md
 diff -r .agents/skills/unspin .claude/skills/unspin
+unspin install-skill --global
+diff -r .agents/skills/unspin "$HOME/.agents/skills/unspin"
+diff -r .claude/skills/unspin "$HOME/.claude/skills/unspin"
 unspin doctor
 unspin init
 unspin validate
