@@ -1,0 +1,103 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "timeout"
+require "socket"
+require_relative "integration"
+
+def shell(command)
+  Open3.popen2e(CLI, "console") do |input, output, child|
+    Timeout.timeout(20) do
+      text = +""
+      text << output.readpartial(4096) until text.include?("Ctrl+]")
+      input.write("#{command}; echo answer=$$:$key:$PWD\r")
+      text << output.readpartial(4096) until text.match?(/answer=\d+:\w+:\/tmp/)
+      input.write("\x1d")
+      raise "console detach failed" unless child.value.success?
+      text[/answer=\d+:\w+:\/tmp/]
+    end
+  end
+end
+
+in_project do
+  run "snapshot", "ready", success: false
+  raise "created state" unless run("snapshots").empty? && !File.exist?(".unspin")
+  file = 'Unspin.configure { |c| c.vm.provision :shell, inline: "echo once >>/home/user/count" }'
+  File.write("Unfile", file)
+  run "up", "--quiet"
+  run "exec", "sh", "-ec", "echo disk > /home/user/key; echo ram > /dev/shm/key; sync"
+  answer = shell("cd /tmp; key=original")
+  read = %w[exec cat /proc/sys/kernel/random/boot_id /home/user/key /dev/shm/key /home/user/count]
+  initial = run(*read)
+  raise initial unless initial.end_with?("disk\nram\nonce\n")
+  run "snapshot", "ready"
+  run "snapshot", "ready", success: false
+  %w[../bad . .. /tmp/bad].each { |name| run "snapshot", name, success: false }
+  raise "unexpected list" unless run("snapshots") == "ready\n"
+  raise "source stopped" unless run(*read) == initial
+  run "exec", "sh", "-ec", "echo later > /home/user/key; echo changed > /dev/shm/key; sync"
+  shell("key=changed")
+
+  File.write("Unfile", "Unspin.configure { |c| c.vm.persistent = false }")
+  run "restore", "ready", success: false
+  File.write("Unfile", file)
+  dir = ".unspin/snapshots/ready"
+  %w[memory disk].each do |base|
+    path = "#{dir}/#{base}.bin"
+    size = File.size(path)
+    File.open(path, "ab") { |io| io.write("x") }
+    message = run("restore", "ready", success: false)
+    raise message unless message.include?("checksum mismatch")
+    File.truncate(path, size)
+  end
+  raise "bad restore hurt source" unless run(*read).end_with?("later\nchanged\nonce\n")
+  run "restore", "ready"
+  raise "lost live state" unless run(*read) == initial && shell(":") == answer
+  run "snapshot", "nested"
+  run "halt"
+  File.open(".unspin/data.ext4", "rb") do |io|
+    io.flock(File::LOCK_EX)
+    run "restore", "ready", success: false
+    raise "replaced locked disk" unless io.stat.ino == File.stat(".unspin/data.ext4").ino
+  end
+  run "restore", "nested"
+  raise "lost nested state" unless run(*read) == initial
+  run "destroy", "--force"
+  run "restore", "ready"
+  raise "snapshot consumed" unless run(*read) == initial
+  File.symlink("../ready", "#{dir}/extra")
+  run "snapshot", "--delete", "ready", success: false
+  File.unlink("#{dir}/extra")
+  run "snapshot", "--delete", "ready"
+  raise "bad delete" unless run("snapshots") == "nested\n"
+end
+
+in_project do
+  Dir.mkdir("shared")
+  File.write("shared/first", "before")
+  port = TCPServer.open("127.0.0.1", 0) { |s| s.local_address.ip_port }
+  File.write("Unfile", <<~RUBY)
+    Unspin.configure do |c|
+      c.vm.persistent = false
+      c.vm.share "shared"
+      c.vm.forward host: #{port}, guest: 9000
+    end
+  RUBY
+  run "up", "--quiet"
+  run "exec", "sh", "-c", "nc -lk -p 9000 -e /bin/cat </dev/null >/dev/null 2>&1 &"
+  raise "no share" unless run("exec", "cat", "/mnt/host/first") == "before"
+  run "snapshot", "server"
+  run "halt"
+  File.write("shared/second", "after")
+  run "restore", "server"
+  raise "unexpected disk" if File.exist?(".unspin/data.ext4") || File.exist?(".unspin/snapshots/server/disk.bin")
+  raise "stale 9P" unless run("exec", "cat", "/mnt/host/first", "/mnt/host/second") == "beforeafter"
+  raise "lost address" unless run("exec", "ip", "-4", "addr", "show", "dev", "eth0").include?("10.0.2.15")
+  Timeout.timeout(15) do
+    TCPSocket.open("127.0.0.1", port) do |client|
+      client.write("restored\n")
+      raise "lost listener" unless client.gets == "restored\n"
+    end
+  end
+end
+puts "Live save, rollback, console, disk, nested snapshots, 9P and TCP listener OK"

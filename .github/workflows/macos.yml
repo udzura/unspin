@@ -43,6 +43,7 @@ jobs:
           test/management
           test/diagnostics
           test/exec
+          test/snapshot
       - name: Install the generated formula from a temporary tap
         # Only redirect the URL. Homebrew must verify the release checksum.
         env:

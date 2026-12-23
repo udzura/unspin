@@ -7,7 +7,7 @@ console, run commands over vsock and shut it down from the same directory.
 
 [Fluxpinel](https://github.com/matz/spinel/tree/2fd3bb6c2de760604359e48ec71d78b7be4b95f2/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
-[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/v0.3.0)
+[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/edfb446565653f1b8000d43c2faed6c05a5e0b89)
 and [Wardite](https://github.com/udzura/wardite/tree/v1.5.0-rc2) into one
 native executable. The guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
@@ -112,6 +112,43 @@ The console opens at the Alpine user's shell. Try `id`, `uname -srm` and
 Only one console can be attached. Back on the host, use `unspin provision`
 to run the provisioners again, then `unspin halt` (or `unspin stop`) to
 sync and power down.
+
+## Save and restore a running VM
+
+```sh
+unspin up
+unspin exec sh -c 'echo original > /dev/shm/key'
+unspin snapshot ready
+unspin snapshots
+unspin exec sh -c 'echo changed > /dev/shm/key'
+unspin restore ready
+unspin exec cat /dev/shm/key  # original
+```
+
+A save briefly parks Linux tasks and leaves the source running. If a task
+or device is busy, let the operation finish and retry. Use a fresh name
+of 1–64 ASCII letters, digits, dots, underscores or hyphens, starting with
+a letter or digit. Run `unspin snapshot --delete ready` to remove a save.
+
+**Restore discards changes made since the save**, including changes on
+the project's persistent disk. Save them under another name first if
+needed. Restore works when running or stopped and skips provisioning.
+The Unfile is evaluated on the host. Keep the hostname, image, persistence,
+network mode and share unchanged. Host TCP port mappings may change.
+The CLI checks image identities and snapshot checksums before halting a
+running VM. The replacement disk is installed only after the guest answers
+a command. A failed startup can leave the project stopped.
+
+The console shell, processes, RAM, guest listeners and disk state resume.
+Reconnect host clients and external connections. Read-only shares still
+refer to live host files. The same directory and open file identities
+must remain available. Files modified outside the guest are not rolled back.
+
+Each private `.unspin/snapshots/NAME/` holds `manifest.json`, `memory.bin`
+and, for persistent guests, sparse disk extents in `disk.bin`. Treat this as
+sensitive local data. Only restore snapshots you trust. Each save is
+reusable and survives `halt` and `destroy`. Run `test/snapshot` from a
+source build with networking enabled to exercise the full lifecycle.
 
 ## Unfile
 

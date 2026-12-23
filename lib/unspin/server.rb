@@ -2,6 +2,8 @@
 
 require_relative "../../vendor/packages/wardite-unkernel-0.3.0/lib/wardite/unkernel"
 
+require_relative "snapshots"
+
 module Unspin
   # One daemon owns the serial terminal, the guest, and the vsock endpoints.
   class Server
@@ -20,8 +22,8 @@ module Unspin
         respond(STDOUT, initial)
         return 1
       end
-      @server = UNIXServer.new(SOCKET)
-      initial["stdout"] << status
+      @server ||= UNIXServer.new(SOCKET)
+      initial["stdout"] += status
       respond(STDOUT, initial)
       @started = true
       serve
@@ -50,7 +52,19 @@ module Unspin
         @boot_log = log
         kernel = VM.prepare { |message| progress("#{message}\n") }
         progress("Loading unkernel.wmir and alpine.erofs\n")
-        boot(kernel)
+        if (path = @config["restore"])
+          progress("Restoring #{File.basename(path)}\n")
+          if @config.fetch("persistent")
+            Snapshots.with_working_disk do |disk|
+              boot(kernel, disk, path)
+              @server = UNIXServer.new(SOCKET)
+            end
+          else
+            boot(kernel, nil, path)
+          end
+          return result
+        end
+        boot(kernel, @config["persistent"] ? DISK : nil)
         progress("Setting hostname to #{name}\n")
         hostname = @vm.exec("hostname", name, user: "0")
         raise "setting hostname: #{hostname.stderr}" unless hostname.success?
@@ -66,7 +80,7 @@ module Unspin
       STDOUT.flush
     end
 
-    def boot(kernel)
+    def boot(kernel, disk, restore = nil)
       @serial, slave = UNIXSocket.pair
       @pending = "".b
       # Unkernel.boot waits for the first prompt. Drain the serial port as it
@@ -84,7 +98,7 @@ module Unspin
       begin
         @vm = Wardite::Unkernel.boot(
           host_command: [VM::BINARY, kernel, VM::ALPINE],
-          data: @config["persistent"] ? DISK : nil,
+          data: disk, restore: restore,
           share: @config["share"], share_target: @config["share_target"],
           net: @config.fetch("network"), forwards: @config.fetch("forwards").to_h,
           kwnet_path: BUNDLED ? VM::KWNET : nil,
@@ -95,6 +109,10 @@ module Unspin
         slave.close
         reader.value
         finished.close
+      end
+      if restore
+        state = Wardite::Unkernel::Snapshot.new(restore)
+        @pending = state.metadata.fetch("console").unpack1("m0")
       end
     end
 
@@ -240,6 +258,12 @@ module Unspin
         command = @vm.exec(*message.fetch("argv"), user: message.fetch("user", ""),
                            stdin: message.fetch("stdin", "").unpack1("m0"))
         respond(socket, result(command.exitstatus || 128 + command.termsig, command.stdout, command.stderr))
+      when "snapshot"
+        name = message.fetch("name")
+        path = Snapshots.path(name, create: true)
+        metadata = {"settings" => Snapshots.settings(@config), "console" => [@pending].pack("m0")}
+        @vm.snapshot(path, metadata: metadata)
+        respond(socket, result(0, "saved #{name}\n"))
       when "provision"
         respond(socket, provision(message.fetch("scripts")))
       when "console"
