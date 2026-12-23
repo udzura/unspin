@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 [ "$(uname -sm)" = 'Darwin arm64' ] || { echo 'Run on macOS arm64' >&2; exit 1; }
 export MACOSX_DEPLOYMENT_TARGET=15.0 CC=/usr/bin/clang
-revision=2fd3bb6c2de760604359e48ec71d78b7be4b95f2
+revision=$(cat packaging/spinel-revision)
 jobs=${JOBS:-4}
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT

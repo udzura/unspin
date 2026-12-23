@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+
+ruby test/boot_log.rb
+test/lifecycle
+test/network
+test/share
+test/copy
+test/forward
+test/management
+test/diagnostics
+test/exec
+test/snapshot
+test/fork
+test/live-command
