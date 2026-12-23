@@ -5,6 +5,62 @@ Use one `Unspin.configure` block. Direct `config.vm` settings and
 starts with fresh Alpine defaults. Put settings needed by a named
 template inside its block.
 
+## Boot three VMs from two templates
+
+Use this complete `Unfile` in a fresh project. The `web` template gives
+each VM its own persistent file, initialized only if missing. The
+`worker` template runs without a data disk. Neither requires networking.
+
+```ruby
+Unspin.configure do |config|
+  config.vm.template :web do |vm|
+    vm.name = "frontend"
+    vm.provision :shell, privileged: false,
+      inline: "test -f /home/user/state || echo fresh > /home/user/state"
+  end
+
+  config.vm.template :worker do |vm|
+    vm.name = "jobs"
+    vm.persistent = false
+  end
+end
+```
+
+Defining a template creates no instances. Check that the three names
+are free before starting them. Stop on an error and keep track of the
+instances that started successfully.
+
+```sh
+unspin validate
+unspin ps --json
+unspin up --template web --name web-a --quiet
+unspin exec --target web-a -- sh -ec 'echo changed > /home/user/state'
+unspin up --template web --name web-b --quiet
+unspin up --template worker --name job-1 --quiet
+unspin ps --json
+unspin exec --target web-a -- cat /home/user/state
+unspin exec --target web-b -- cat /home/user/state
+unspin exec --target job-1 -- hostname
+```
+
+Expect three running rows, two with `template` set to `web` and one
+with `worker`. The last three commands print `changed`, `fresh` and
+`jobs`. Both web instances have hostname `frontend`. To copy the changed
+file and running processes from `web-a`, take a [snapshot and fork it](snapshots.md).
+
+The first successful boot binds the instance name to its template.
+After `unspin halt --target web-a`, `unspin up --name web-a --quiet`
+reuses `web` and its disk. The file still reads `changed` because the
+provisioner preserves existing files. Choose a fresh name to use another
+template. When finished with the example, halt only the VMs you started.
+
+```sh
+unspin halt --target web-a
+unspin halt --target web-b
+unspin halt --target job-1
+unspin ps --json
+```
+
 ## Test host files without giving the guest write access
 
 In a fresh project, put the input files in a dedicated `src/` directory
@@ -56,8 +112,6 @@ the source tree, copy the inputs into a guest working directory first.
   inside `sh` before assuming Bash, a language runtime or build tools.
 - `unspin validate` checks all templates. `validate --template checks`
   selects one for validation, but the whole file still runs on the host.
-  The first successful `up` records the template. Pick a new instance
-  name to switch templates.
 - Ordinary cold boots run the provisioners. Repeating `up` while running
   does not apply changes. For scripts only, `unspin provision --target trial`
   reloads and runs them on a running guest. For hostname, disk, network
@@ -74,17 +128,16 @@ needs outbound access. A TCP forward also enables outbound IPv4 via
 libslirp, including access to networks reachable by the host. An explicit
 `network = false` conflicts with forwarding.
 
-For parallel services, add this template inside the existing configure
-block. Use `host: 18080` instead if a fixed port is required. Fixed host
+For parallel services, add this rule inside the `web` template above.
+Use `host: 18080` if a fixed port is required. Fixed host
 ports must be distinct and available. Ports are integers from 1 to 65535.
 
 ```ruby
-config.vm.template :web do |vm|
-  vm.forward guest: 8080, host: :auto
-end
+vm.forward guest: 8080, host: :auto
 ```
 
-Run `unspin up --template web --name web-a --quiet` with a fresh name.
+For a new VM, run `unspin up --template web --name web-a --quiet`. For
+an existing `web-a`, apply the rule on its next cold boot or restart.
 Start the actual service inside the guest listening on `0.0.0.0:8080`
 or the Ethernet address. For a background service, detach stdin and
 redirect both output streams to a guest file so `exec` can return.
