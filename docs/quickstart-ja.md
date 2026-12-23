@@ -276,3 +276,17 @@ end
 この例では `Unfile` と同じディレクトリに `setup.sh` を用意する。プロビジョナーは毎回の起動時に記述順にゲストの `/bin/sh -eu -s` で実行される。既定は root、`privileged: false` の場合は一般ユーザー。起動中にスクリプトを直したら `unspin provision` で再実行できる。初回起動中にスクリプトが失敗した場合は停止し、終了コードを返す。
 
 `persistent` は既定で `true`。`/home/user` 以下は既定の VM では `.unspin/data.ext4` に保存される。このディレクトリは Git に含めず、移動する前に必ずゲストを停止する。ゲストのネットワークや SSH の設定は不要。
+
+## AI エージェントから使う
+
+[unspin スキル](../skills/unspin/SKILL.md) を使うと、ゲスト内でのテストや結果の回収、スナップショットからの VM の分岐をエージェントに頼める。CLI は別途用意する。
+
+Codex や Claude Code を使うプロジェクトで、`/path/to/unspin` をこのリポジトリの手元のパスに置き換えて実行する。`--agent` の後には使うエージェントだけを指定する。
+
+```sh
+npx skills add /path/to/unspin --skill unspin --agent codex claude-code
+```
+
+`unspin --help` に `--name` と `--target` があれば、信頼できる Unfile があるプロジェクトで、例えば Codex に次のように依頼できる。
+
+> $unspin で新しい VM を 1 台起動し、Alpine のバージョンを確認して、今回起動した VM だけを停止して。

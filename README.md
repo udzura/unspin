@@ -401,6 +401,23 @@ over vsock and does not need a share. Specify a file name on both sides.
 Files are buffered in memory and replaced on success. This command copies
 contents only, without modes, ownership or directory trees.
 
+## Use unspin with an AI agent
+
+The [unspin skill](skills/unspin/SKILL.md) helps an agent select a VM,
+run checks in Alpine, collect files and fork a snapshot for parallel work.
+Install the CLI separately. From the project where you use Codex or
+Claude Code, replace `/path/to/unspin` with the path to this checkout
+and list the agents you use after `--agent`.
+
+```sh
+npx skills add /path/to/unspin --skill unspin --agent codex claude-code
+```
+
+If `unspin --help` lists `--name` and `--target`, try this Codex prompt
+in a project with a trusted Unfile.
+
+> Use $unspin to run a smoke test in a new Alpine VM and halt only that VM.
+
 ## Development
 
 Run `ruby test/boot_log.rb` to check terminal rendering and
