@@ -165,28 +165,73 @@ unspin destroy --target queue --force
   `.unspin/vms/NAME/`. The default instance still uses `.unspin/` directly.
   Read-only shares can expose the same host files to several guests.
 
-## Save and restore a running VM
+## Save a named instance and fork it
+
+Snapshots belong to the project. Always supply a snapshot name, including
+when using the default instance. With the `rails` template above, start
+with an unused instance and snapshot name.
+
+```sh
+unspin up --template rails --name builder
+unspin exec --target builder -- sh -c 'echo original > /dev/shm/key; sync'
+unspin snapshot ready --target builder
+unspin snapshots --long
+unspin snapshots --json
+unspin destroy --target builder --force
+
+unspin fork ready --name agent-a
+unspin fork ready --name agent-b
+unspin exec --target agent-a -- sh -c 'echo edited > /dev/shm/key'
+unspin exec --target agent-b -- cat /dev/shm/key  # original
+unspin restore ready --target agent-a
+unspin exec --target agent-a -- cat /dev/shm/key  # original
+unspin ps
+unspin halt --target agent-a
+unspin halt --target agent-b
+```
+
+- `fork ready --name NAME` creates a new instance in this project and
+  rejects an existing name, including a stopped VM. `fork ready` uses
+  `default` if it is free. No new project or Unfile is needed.
+- The fork keeps its own disk, guest hostname and device settings. Its
+  `from` column identifies the snapshot. The fork survives deletion of the
+  source instance, template or snapshot. Subsequent `up --name NAME` and
+  `restart --target NAME` cold boot it without replaying provisioning.
+  An explicit `provision` reads the current template from the Unfile.
+- Each forwarded guest service gets a new automatic loopback port on a
+  named fork. To replace that list, pass one or more `--forward HOST:GUEST`
+  arguments. Restoring into a fork retains its own forwarding rules.
+- `snapshots` shows name, source, template and size on a terminal. When
+  piped, it still prints names alone. Use `--long` for the table or
+  `--json` for records with `size_bytes` (manifest, memory and disk files).
+
+## Save and restore the default instance
 
 ```sh
 unspin up
 unspin exec sh -c 'echo original > /dev/shm/key'
-unspin snapshot ready
+unspin snapshot baseline
 unspin snapshots
 unspin exec sh -c 'echo changed > /dev/shm/key'
-unspin restore ready
+unspin restore baseline
 unspin exec cat /dev/shm/key  # original
 ```
 
 A save briefly parks Linux tasks and leaves the source running. If a task
 or device is busy, let the operation finish and retry. Use a fresh name
 of 1–64 ASCII letters, digits, dots, underscores or hyphens, starting with
-a letter or digit. Run `unspin snapshot --delete ready` to remove a save.
+a letter or digit. Run `unspin snapshot --delete baseline` to remove a save.
 
 **Restore discards changes made since the save**, including changes on
-the project's persistent disk. Save them under another name first if
+the target instance's persistent disk. Save them under another name first if
 needed. Restore works when running or stopped and skips provisioning.
-The Unfile is evaluated on the host. Keep the hostname, image, persistence,
-network mode and share unchanged. Host TCP port mappings may change.
+New saves include their resolved device settings and forwarding rules.
+Restore and fork use those settings even if the Unfile changes or the
+source disappears. Only use trusted saves. Their settings can activate
+network access and read a shared host directory. The original share must
+remain available. Older saves without origin information still require
+a matching Unfile. An existing restore target must use the saved template.
+Regular instances read their template again on the next cold boot.
 The CLI checks image identities and snapshot checksums before halting a
 running VM. The replacement disk is installed only after the guest answers
 a command. A failed startup can leave the project stopped.
@@ -208,21 +253,21 @@ sensitive local data. Only restore snapshots you trust. Each save is
 reusable and survives `halt` and `destroy`. Run `test/snapshot` from a
 source build with networking enabled to exercise the full lifecycle.
 
-## Fork a snapshot
+## Fork a snapshot into a separate project
 
-From the source project, choose new directory names. The source VM can
-be running or stopped.
+Use a positional directory instead of the flag to make a standalone copy.
+The source VM can be running, stopped or already removed.
 
 ```sh
-unspin fork ready agent-1
-unspin fork ready agent-2
+unspin fork baseline agent-1
+unspin fork baseline agent-2
 (cd agent-1 && unspin exec sh -c 'echo one > /dev/shm/key')
 (cd agent-2 && unspin exec cat /dev/shm/key)  # original
 (cd agent-1 && unspin halt)
 (cd agent-2 && unspin halt)
 ```
 
-Each directory has its own Unfile, VM, control socket and writable storage.
+Each directory has its own Unfile, default VM, control socket and writable storage.
 The guest starts at the saved point, including its hostname and boot ID.
 Changes to processes or files inside a fork stay local to it. Deleting the
 source snapshot after startup leaves both forks usable. Use `snapshot`,
@@ -232,7 +277,7 @@ source snapshot after startup leaves both forks usable. Use `snapshot`,
 Forks share the same read-only host directory if configured. The generated
 Unfile uses its absolute path and omits provisioning and the original host
 port bindings. For a networked guest listening on port 9000, use
-`unspin fork ready agent-3 --forward 18081:9000` to reach that instance
+`unspin fork baseline agent-3 --forward 18081:9000` to reach that instance
 on 127.0.0.1 port 18081. Repeat `--forward` for other ports. A failed
 startup leaves the new project and host log for diagnosis.
 
