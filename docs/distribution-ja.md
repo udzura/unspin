@@ -33,14 +33,18 @@ CLI を作る。利用者が編集する Unfile は実行時に Ruby の `load` 
 
 `test/package` は空のホームと読み取り専用のインストール先で、リンク経由の起動、
 初回ダウンロード、プロビジョニング、コマンド実行、停止と再起動を確認する。
-GitHub Actions では配布物の CLI を使ってコンソール、ディスク、共有、通信、管理コマンドも
+GitHub Actions ではすべての PR と main への push で、Ubuntu 26.04 arm64 上の
+ソース版 CLI を使ってゲストをテストする。macOS の配布手順に関わる変更を含む PR と
+手動実行では、配布物の CLI でもコンソール、ディスク、共有、通信、管理コマンドを
 検証する。生成した Formula の URL だけをローカルのアーカイブに差し替え、一時 tap で
 `brew install` と `brew test` に通した後、元の `build/dist` を成果物として保存する。
 このワークフローはリリースやタップへの公開を行わない。
 
 ## リリース
 
-1. 配布対象のコミットで `spin.toml` と `unspin --version` を照合し、上記のテストを通す。
+1. 配布対象のコミットで `spin.toml` と `unspin --version` を照合する。
+   Actions から対象のブランチまたはタグで `macOS arm64 package` を手動実行し、
+   対象のコミットで上記のテストが通ったことを確認する。
 2. GitHub の同じコミットに対する `v<version>` の Release に、検証した
    `unspin-v<version>-macos-arm64.tar.gz` と `SHA256SUMS` を添付する。
 3. そのビルドで生成した `build/dist/unspin.rb` を `udzura/homebrew-tap` の

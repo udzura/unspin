@@ -53,6 +53,8 @@ in_project do
   raise "bad restore hurt source" unless run(*read).end_with?("later\nchanged\nonce\n")
   run "restore", "ready"
   raise "lost live state" unless run(*read) == initial && shell(":") == answer
+  # Finish any ext4 journal work before asking the kernel to park jbd2 again.
+  run "exec", "sync"
   run "snapshot", "nested"
   run "halt"
   File.open(".unspin/data.ext4", "rb") do |io|
