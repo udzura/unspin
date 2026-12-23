@@ -9,5 +9,5 @@ requested = "v1.5.0-rc2"
 [lock.wardite-unkernel]
 version = "0.3.0"
 git = "https://github.com/udzura/wardite-unkernel.git"
-ref = "9fcff3fd06eec2b6461ef578d652b74cde18c13e"
+ref = "0fcde9b342418dda6af434b181d7c463328a04ca"
 requested = "codex/snapshot-commands"
