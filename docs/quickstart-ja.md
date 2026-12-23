@@ -101,15 +101,51 @@ unspin destroy --target queue --force
 `.unspin/` 直下、ほかの VM は `.unspin/vms/名前/` に置く。ログ、制御ソケット、
 ディスク、ロックは独立している。読み取り専用の共有先は複数の VM から参照できる。
 
-## 起動中の状態を保存して復元する
+## 名前付き VM を保存して同じプロジェクトで分岐する
+
+スナップショットはプロジェクト全体で共有する。既定の VM でも保存名は省略できない。
+上記の `rails` テンプレートを使い、未使用のインスタンス名と保存名で試せる。
+
+```sh
+unspin up --template rails --name builder
+unspin exec --target builder -- sh -c 'echo original > /dev/shm/key; sync'
+unspin snapshot ready --target builder
+unspin snapshots --long
+unspin destroy --target builder --force
+unspin fork ready --name agent-a
+unspin fork ready --name agent-b
+unspin exec --target agent-a -- sh -c 'echo edited > /dev/shm/key'
+unspin exec --target agent-b -- cat /dev/shm/key  # original
+unspin restore ready --target agent-a
+unspin exec --target agent-a -- cat /dev/shm/key  # original
+unspin ps
+unspin halt --target agent-a
+unspin halt --target agent-b
+```
+
+`fork ready --name 名前` は新しい VM を作る。停止中を含め、使用中の名前は拒否する。
+`fork ready` は `default` が空いていれば使う。新しい Unfile は作らない。
+転送先のゲストポートごとにホスト側の空きポートを割り当てる。転送規則を置き換えるには
+`--forward ホスト側:ゲスト側` を必要な数だけ指定する。分岐後に復元しても、その VM の転送規則を使う。
+
+分岐後は保存元の VM、テンプレート、スナップショットを削除してもよい。
+`up --name 名前` と `restart --target 名前` は分岐時の設定と専用ディスクを使って
+新規起動し、プロビジョニングを省く。明示的に `provision` すると現在の Unfile から
+テンプレートを読み直す。
+
+`snapshots` は端末で保存名、保存元、テンプレート、合計バイト数を表示する。
+パイプでは従来どおり名前だけを出力する。`--long` で表、`--json` で JSON を取得できる。
+`size_bytes` は管理情報、メモリ、ディスクの各ファイルの合計サイズ。
+
+## 既定の VM を保存して復元する
 
 ```sh
 unspin up
 unspin exec sh -c 'echo original > /dev/shm/key'
-unspin snapshot ready
+unspin snapshot baseline
 unspin snapshots
 unspin exec sh -c 'echo changed > /dev/shm/key'
-unspin restore ready
+unspin restore baseline
 unspin exec cat /dev/shm/key  # original
 ```
 
@@ -119,9 +155,12 @@ unspin exec cat /dev/shm/key  # original
 
 **復元すると保存後の変更は永続ディスクも含めて失われる。**
 必要なら先に別名で保存する。起動中でも停止中でも復元できる。
-Unfile は読み直すが、プロビジョニングは実行しない。
-ホスト名、イメージ、永続化、ネットワークの有無、共有設定は保存時とそろえる。
-ホストの転送ポートは変更できる。保存データのチェックサムや設定が一致しなければ
+新しい保存データには起動時のデバイス設定と転送規則を記録する。
+復元や分岐では Unfile の再評価もプロビジョニングも行わない。
+保存した設定に従い、ネットワークや既存のホスト共有へのアクセスも再開するため、
+信頼できる保存データだけを使う。保存元情報がない旧形式は従来どおり一致する Unfile が必要。
+既存 VM への復元は同じテンプレートの VM に限る。通常の VM は次回の新規起動で
+テンプレートを読み直す。保存データのチェックサムや設定が一致しなければ
 停止前に失敗する。ゲストがコマンドに応答してからディスクを入れ替える。
 起動に失敗すると VM が停止したままになる場合がある。
 
@@ -135,16 +174,16 @@ Unfile は読み直すが、プロビジョニングは実行しない。
 
 `.unspin/snapshots/名前/` に管理情報、メモリ、永続化時はディスクの使用領域も保存する。
 秘密情報を含み得るため公開せず、信頼できる保存データだけを使う。
-`halt` や `destroy` 後も再利用できる。不要になったら `unspin snapshot --delete ready` で削除する。
+`halt` や `destroy` 後も再利用できる。不要になったら `unspin snapshot --delete baseline` で削除する。
 
-## 同じ保存状態から複数の VM を作成する
+## 別プロジェクトに分岐する
 
-保存元のプロジェクトで実行する。保存元は起動中でも停止中でもよい。
+保存元のプロジェクトで実行する。保存元の VM を削除した後も分岐できる。
 作成先にはまだ存在しないディレクトリを指定する。
 
 ```sh
-unspin fork ready agent-1
-unspin fork ready agent-2
+unspin fork baseline agent-1
+unspin fork baseline agent-2
 (cd agent-1 && unspin exec sh -c 'echo one > /dev/shm/key')
 (cd agent-2 && unspin exec cat /dev/shm/key)  # original
 (cd agent-1 && unspin halt)
@@ -158,7 +197,7 @@ unspin fork ready agent-2
 
 読み取り専用の共有先があれば、生成する Unfile に同じホストの絶対パスを記録する。
 プロビジョニングと元の転送ポートは引き継がない。ネットワーク有効時は
-`unspin fork ready agent-3 --forward 18081:9000` のように転送を指定できる。
+`unspin fork baseline agent-3 --forward 18081:9000` のように転送を指定できる。
 複数設定する場合は `--forward` を繰り返す。起動失敗時は作成先の `.unspin/host.log` を確認する。
 
 ## パイプ入力とゲストの root 権限

@@ -21,6 +21,24 @@ module Unspin
       @scripts = []
     end
 
+    # Replay device settings through the DSL validators. Never deserialize
+    # shell provisioners or execute Ruby when reading saved guest state.
+    def self.from_settings(source, forwards)
+      config = new
+      config.name = source.fetch("name")
+      config.image = source.fetch("image")
+      config.persistent = source.fetch("persistent")
+      config.network = source.fetch("network")
+      config.share(source.fetch("share"), source.fetch("share_target")) if source["share"]
+      raise ArgumentError, "invalid forwarding rules" unless forwards.is_a?(Array)
+      forwards.each do |rule|
+        raise ArgumentError, "invalid forwarding rule" unless rule.is_a?(Array) && rule.size == 2
+        host, guest = rule
+        config.forward(host: host == "auto" ? :auto : host, guest: guest)
+      end
+      config
+    end
+
     def vm
       self
     end

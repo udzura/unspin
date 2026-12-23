@@ -1,0 +1,137 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+require "socket"
+require "timeout"
+require_relative "integration"
+
+def list_vms
+  JSON.parse(run("ps", "--json")).to_h { |row| [row.fetch("name"), row] }
+end
+
+def echo(port)
+  Timeout.timeout(10) do
+    TCPSocket.open("127.0.0.1", port) do |client|
+      client.puts "hello"
+      raise "listener did not survive" unless client.gets == "hello\n"
+    end
+  end
+end
+
+in_project do
+  %w[snapshot restore fork].each do |command|
+    run command, success: false
+    run command, *(command == "fork" ? %w[--name x] : %w[--target x]), success: false
+  end
+  raise "snapshot without a name" unless run("snapshots", "--json").strip == "[]"
+  raise "unexpected state" if File.exist?(".unspin")
+  File.write("Unfile", <<~'RUBY')
+    Unspin.configure do |config|
+      config.vm.template :rails do |vm|
+        vm.name = "web"
+        vm.forward guest: 9000, host: :auto
+        vm.provision :shell, inline: "echo once >> /home/user/boots"
+      end
+    end
+  RUBY
+  branches = %w[agent-a agent-b]
+  begin
+    run "up", "--template", "rails", "--name", "builder", "--quiet"
+    run "exec", "--target", "builder", "sh", "-ec", <<~'SH'
+      echo initial >/dev/shm/ram
+      echo initial >/home/user/disk
+      nc -lk -p 9000 -e /bin/cat </dev/null >/dev/null 2>&1 &
+      sync
+    SH
+    read = %w[cat /proc/sys/kernel/random/boot_id /dev/shm/ram /home/user/disk /home/user/boots]
+    expected = run("exec", "--target", "builder", *read)
+    raise "missing provisioner" unless expected.end_with?("initial\ninitial\nonce\n")
+    run "snapshot", "ready", "--target", "builder"
+    row = JSON.parse(run("snapshots", "--json")).fetch(0)
+    raise row.inspect unless row["source"] == "builder" && row["template"] == "rails" &&
+      row["name"] == "ready" && row["size_bytes"].positive?
+    raise "missing provenance" unless run("snapshots", "--long").match?(/ready\s+builder\s+rails/)
+    raise "saved provisioner" if File.read(".unspin/snapshots/ready/manifest.json").include?("echo once")
+    run "fork", "ready", "--name", "builder", success: false
+    run "fork", "ready", "--name", "../bad", success: false
+    run "fork", "ready", "--name", "child", "dir", success: false
+    run "fork", "ready", "--name", "child", "--forward", "invalid", success: false
+    raise "partial fork" if File.exist?("dir") || File.exist?(".unspin/vms/child")
+    run "destroy", "--target", "builder", "--force"
+    File.unlink("Unfile")
+
+    branches.map do |id|
+      Thread.new { run "fork", "ready", "--name", id }
+    end.each(&:value)
+    rows = list_vms
+    raise "wrong inventory" unless rows.keys.sort == branches
+    ports = branches.map do |id|
+      info = rows.fetch(id)
+      raise info.inspect unless info["from"] == "ready" && info["template"] == "rails"
+      raise "unexpected project" if File.exist?(id)
+      raise "state mismatch" unless run("exec", "--target", id, *read) == expected
+      host, guest = info.fetch("ports").fetch(0)
+      raise "wrong guest port" unless guest == 9000
+      echo(host)
+      run "exec", "--target", id, "sh", "-ec", "echo #{id} >/dev/shm/ram; echo #{id} >/home/user/disk; sync"
+      host
+    end
+    raise "shared port" unless ports.uniq.size == 2
+    run "snapshot", "--target", "agent-a", "ready", success: false
+    run "restore", "ready", "--target", "agent-a"
+    raise "rollback failed" unless run("exec", "--target", "agent-a", *read) == expected
+    raise "rolled back sibling" unless run("exec", "--target", "agent-b", *read).end_with?("agent-b\nagent-b\nonce\n")
+    echo(ports.last)
+    run "halt", "--target", "agent-b"
+    run "fork", "ready", "--name", "agent-b", success: false
+    # The implicit instance name also applies when forking into this project.
+    run "fork", "ready"
+    raise "default fork" unless run("exec", *read) == expected
+    run "fork", "ready", success: false
+    run "snapshot", "--delete", "ready"
+    run "up", "--name", "agent-b", "--quiet"
+    raise "fork lost disk or reprovisioned" unless
+      run("exec", "--target", "agent-b", "cat", "/home/user/disk", "/home/user/boots") == "agent-b\nonce\n"
+    raise "lost independent guest" unless run("exec", "--target", "agent-a", *read) == expected
+  ensure
+    (branches + ["builder"]).each { |id| run "halt", "--target", id }
+  end
+end
+in_project do
+  File.write("Unfile", <<~'RUBY')
+    Unspin.configure do |c|
+      c.vm.persistent = false
+      c.vm.network = true
+    end
+  RUBY
+  run "up", "--quiet"
+  run "exec", "sh", "-ec", "echo live >/dev/shm/key"
+  run "snapshot", "ram"
+  File.write("Unfile", 'raise "do not re-evaluate this file"')
+  path = ".unspin/snapshots/ram/manifest.json"
+  manifest = File.read(path)
+  invalid = JSON.parse(manifest)
+  invalid["metadata"]["origin"]["forwards"] = [["auto", 0]]
+  File.write(path, JSON.generate(invalid))
+  run "restore", "ram", success: false
+  raise "stopped on invalid settings" unless run("exec", "cat", "/dev/shm/key") == "live\n"
+  File.write(path, manifest)
+  begin
+    # Only one creator can claim a name, even for a VM without a disk.
+    results = 2.times.map do
+      Thread.new { Open3.capture3(CLI, "fork", "ram", "--name", "copy").last.success? }
+    end.map(&:value)
+    raise "duplicate fork" unless results.count(true) == 1
+    raise "memory-only fork" if File.exist?(".unspin/vms/copy/data.ext4")
+    raise "lost RAM" unless run("exec", "--target", "copy", "cat", "/dev/shm/key") == "live\n"
+    run "destroy", "--target", "copy", "--force"
+    port = TCPServer.open("127.0.0.1", 0) { |s| s.local_address.ip_port }
+    run "fork", "ram", "--name", "copy", "--forward", "#{port}:9001"
+    run "restore", "ram", "--target", "copy"
+    raise "lost fork bindings" unless list_vms["copy"]["ports"] == [[port, 9001]]
+  ensure
+    run "halt", "--target", "copy"
+  end
+end
+puts "Independent snapshots, parallel named forks, rollback, port isolation and cold boot OK"

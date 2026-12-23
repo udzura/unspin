@@ -16,4 +16,5 @@ test/diagnostics
 test/exec
 test/snapshot
 test/fork
+test/named-fork
 test/live-command

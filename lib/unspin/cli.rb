@@ -18,9 +18,10 @@ module Unspin
         up [--template NAME] [--name NAME] [--quiet]    Start an instance
         restart [--quiet]   Reload the Unfile and reboot, preserving the disk
         snapshot NAME   Save the running VM and keep it running
-        snapshots       List this project's saved states
+        snapshots [--long | --json]   List shared snapshots
         snapshot --delete NAME   Permanently remove a saved state
         restore NAME    Replace the VM and its disk with the saved state
+        fork NAME [--name INSTANCE] [--forward HOST:GUEST]   Start a new instance
         fork NAME DIR [--forward HOST:GUEST]    Start a copy in a new directory
         destroy [--force]   Stop the VM and delete this instance's disk and logs
         logs [--host]   Print the last boot log or the host diagnostics
@@ -103,6 +104,7 @@ module Unspin
       allowed = target ? ["--target"] : []
       allowed = ["--template", "--name"] if command == "up"
       allowed = ["--template"] if command == "validate"
+      allowed = ["--name"] if command == "fork"
       flags = {}
       i = 0
       while i < args.size && !allowed.empty?
@@ -120,17 +122,23 @@ module Unspin
         end
       end
       @template = flags["--template"]
+      @named_fork = command == "fork" && flags.key?("--name")
       name = flags["--name"] || flags["--target"]
       name ||= ENV["UNSPIN_VM"] if target || command == "up"
       @instance = Instance.new(name || "default")
     end
 
-    def instance_config
+    def instance_config(provision: false)
       info = @instance.metadata
       if info && @template && info["template"] != @template
         raise ArgumentError, "#{@instance.name} already uses template #{info['template']}"
       end
       template = @template || (info && info["template"]) || "default"
+      if !provision && info && info["boot"]
+        boot = info.fetch("boot")
+        config = Config.from_settings(boot, boot.fetch("forwards")).settings
+        return config.merge("template" => template, "from" => info["from"], "detached" => true)
+      end
       Unspin.read_config(template).merge("template" => template)
     end
 
@@ -139,13 +147,22 @@ module Unspin
       if json
         puts JSON.generate(rows)
       else
-        puts "NAME\tTEMPLATE\tSTATE\tPORTS"
+        table = [%w[NAME TEMPLATE STATE FROM PORTS]]
         rows.each do |row|
           ports = row["ports"].map { |host, guest| "#{host}:#{guest}" }
-          puts [row["name"], row["template"], row["state"], ports.empty? ? "-" : ports.join(",")].join("\t")
+          table << [row["name"], row["template"], row["state"], row["from"] || "-",
+                    ports.empty? ? "-" : ports.join(",")]
         end
+        print_table(table)
       end
       0
+    end
+
+    def print_table(rows)
+      widths = rows.first.each_index.map { |i| rows.map { |row| row[i].size }.max }
+      rows.each do |row|
+        puts row.each_index.map { |i| row[i].ljust(widths[i]) }.join("  ").rstrip
+      end
     end
 
     def logs(path)
@@ -162,39 +179,68 @@ module Unspin
       raise "no log at #{path}. Run unspin up first"
     end
 
-    def snapshot_command(command, args)
-      if command == "snapshots" && args.empty?
-        return 0 unless Instance.directory?(STATE)
-        puts Snapshots.list
-        return 0
+    def list_snapshots(args)
+      unless args.empty? || args == ["--json"] || args == ["--long"]
+        raise ArgumentError, "usage: unspin snapshots [--long | --json]"
       end
+      names = Snapshots.list
+      if args == ["--json"]
+        puts JSON.generate(names.map { |name| Snapshots.describe(name) })
+      elsif args == ["--long"] || STDOUT.tty?
+        table = [%w[NAME SOURCE TEMPLATE BYTES]]
+        names.each do |name|
+          row = Snapshots.describe(name)
+          table << [name, row["source"] || "-", row["template"] || "-", row["size_bytes"].to_s]
+        end
+        print_table(table)
+      else
+        puts names
+      end
+      0
+    end
+
+    def snapshot_command(command, args)
+      return list_snapshots(args) if command == "snapshots"
       if command == "snapshot" && args.size == 2 && args.first == "--delete"
-        raise "no such snapshot: #{args.last}" unless Instance.directory?(STATE)
         Snapshots.delete(args.last)
         puts "deleted #{args.last}"
         return 0
       end
       return fork_snapshot(args) if command == "fork"
-      unless %w[snapshot restore].include?(command) && args.size == 1
-        raise ArgumentError, "unexpected arguments. See unspin --help"
-      end
+      raise ArgumentError, "usage: unspin #{command} NAME [--target INSTANCE]" unless args.size == 1
       name = Snapshots.validate(args.first)
       return client(command, args) if command == "snapshot"
 
-      Instance.directory?(STATE, create: true)
-      config = instance_config
-      path = Snapshots.verify(name, config)
+      path, config = Snapshots.verify(name)
+      info = @instance.metadata
+      if info && info["template"] != config["template"]
+        raise ArgumentError, "target uses a different template. Fork into a new instance instead"
+      end
+      if info && info["boot"]
+        # A rollback inside a fork must keep its own port bindings.
+        config = Config.from_settings(config, info.fetch("boot").fetch("forwards")).settings.merge(
+          "template" => config["template"], "from" => name, "detached" => true
+        )
+      end
       start(false, restart: true, config: config, restore: path)
     end
 
     def fork_snapshot(args)
       require_relative "fork"
-      name, dir = args.shift(2)
-      raise ArgumentError, "usage: unspin fork NAME DIR [--forward HOST:GUEST]" unless dir && !dir.empty?
-      Instance.directory?(STATE, create: true)
-      source = instance_config
-      path = Snapshots.verify(name, source)
-      project = Fork.new(source, args)
+      name = Snapshots.validate(args.shift)
+      dir = args.shift if args.first && !args.first.start_with?("-")
+      if dir && (@named_fork || dir.empty?)
+        raise ArgumentError, "use either a directory or --name INSTANCE"
+      end
+      @instance.check_unused! unless dir
+      path, source = Snapshots.verify(name)
+      project = Fork.new(source, args, named: !dir)
+      unless dir
+        config = project.settings.merge("template" => source.fetch("template"), "from" => name,
+                                        "detached" => true, "new_instance" => true)
+        return start(false, config: config, restore: path)
+      end
+
       VM.check_build
       VM.check_network if source.fetch("network")
       project.create(dir)
@@ -212,6 +258,7 @@ module Unspin
     def start(quiet, restart: false, config: instance_config, restore: nil)
       @instance.directory?(create: true)
       if !restart && (socket = @instance.connect)
+        raise "instance #{@instance.name} already exists" if config["new_instance"]
         return request(socket, "status", {}, quiet: quiet)
       end
       VM.check_build
@@ -327,7 +374,7 @@ module Unspin
       elsif command == "snapshot"
         options["name"] = args.first
       elsif command == "provision"
-        options["scripts"] = instance_config.fetch("scripts")
+        options["scripts"] = instance_config(provision: true).fetch("scripts")
       end
       socket = @instance.connect
       return stopped(command) unless socket

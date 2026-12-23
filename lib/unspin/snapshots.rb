@@ -20,16 +20,14 @@ module Unspin
 
     def self.path(name, create: false)
       validate(name)
-      Dir.mkdir(DIRECTORY, 0o700) if create && !File.exist?(DIRECTORY)
-      private_directory(DIRECTORY)
+      unless Instance.directory?(STATE) && Instance.directory?(DIRECTORY, create: create)
+        raise "no such snapshot: #{name}"
+      end
       File.expand_path(name, DIRECTORY)
-    rescue Errno::ENOENT
-      raise "no such snapshot: #{name}"
     end
 
     def self.list
-      return [] unless File.exist?(DIRECTORY) || File.symlink?(DIRECTORY)
-      private_directory(DIRECTORY)
+      return [] unless Instance.directory?(STATE) && Instance.directory?(DIRECTORY)
       Dir.children(DIRECTORY).sort.select do |name|
         next false unless NAME.match?(name)
         dir = File.join(DIRECTORY, name)
@@ -54,22 +52,58 @@ module Unspin
       Dir.rmdir(dir)
     end
 
-    # The Unfile authorizes host resources. Provisioners are never included
-    # in the snapshot, and current host port mappings can be changed.
     def self.settings(config)
       SETTINGS.to_h { |key| [key, config.fetch(key)] }.merge("images" => Images::SHA256)
     end
 
-    def self.verify(name, config)
+    def self.metadata(config, console)
+      origin = {"source" => config.fetch("instance"), "template" => config.fetch("template"),
+                "forwards" => config.fetch("forwards")}
+      {"settings" => settings(config), "origin" => origin, "console" => [console].pack("m0")}
+    end
+
+    def self.open(dir)
       require_relative "../../vendor/packages/wardite-unkernel-0.3.0/lib/wardite/unkernel/snapshot"
+      raise "no such snapshot: #{File.basename(dir)}" unless File.exist?(dir)
+      Wardite::Unkernel::Snapshot.new(dir)
+    end
+
+    def self.describe(name)
       dir = path(name)
-      raise "no such snapshot: #{name}" unless File.exist?(dir)
-      state = Wardite::Unkernel::Snapshot.new(dir)
-      unless state.metadata.fetch("settings") == settings(config)
-        raise "snapshot does not match the current Unfile or images"
+      origin = open(dir).metadata.fetch("origin", {})
+      size = 0
+      %w[manifest.json memory.bin disk.bin].each do |file|
+        entry = File.join(dir, file)
+        next unless File.exist?(entry)
+        stat = File.lstat(entry)
+        raise "invalid snapshot file" unless stat.file?
+        size += stat.size
       end
+      {"name" => name, "source" => origin["source"], "template" => origin["template"], "size_bytes" => size}
+    end
+
+    def self.verify(name)
+      dir = path(name)
+      state = open(dir)
+      saved = state.metadata.fetch("settings")
+      state.metadata.fetch("console").unpack1("m0")
+      origin = state.metadata["origin"]
+      if origin
+        template = Unspin.identifier(origin.fetch("template"), "template")
+        Unspin.identifier(origin.fetch("source"), "instance")
+        config = Config.from_settings(saved, origin.fetch("forwards")).settings
+      else
+        # Older saves lack the template and forwarding policy. Continue to
+        # require the matching Unfile and take port bindings from it.
+        template = "default"
+        config = Unspin.read_config(template)
+      end
+      raise "snapshot does not match settings or images" unless saved == settings(config)
+      devices = {"guest" => config["image"], "data" => config["persistent"], "net" => config["network"].to_s}
+      devices["share"] = [config["share"], config["share_target"]] if config["share"]
+      raise "snapshot device mismatch" unless state.devices == devices
       state.verify!
-      dir
+      [dir, config.merge("template" => template, "from" => name, "scripts" => [])]
     end
 
     # Run the new guest against a private disk. Switch the project over

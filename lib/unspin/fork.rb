@@ -1,19 +1,17 @@
 # frozen_string_literal: true
 
 module Unspin
-  # Generate a standalone project from the validated device settings.
-  # Relative source paths, host port bindings and provisioners do not
-  # belong to a second VM. The running guest already has a hostname.
+  # A named fork gets fresh bindings for the original services. The
+  # standalone directory form keeps its original opt-in forwarding.
   class Fork
     attr_reader :settings
 
-    def initialize(source, options)
-      config = Config.new
-      config.name = source.fetch("name")
-      config.image = source.fetch("image")
-      config.persistent = source.fetch("persistent")
-      config.network = source.fetch("network")
-      config.share(source.fetch("share"), source.fetch("share_target")) if source["share"]
+    def initialize(source, options, named: false)
+      forwards = []
+      if named && options.empty?
+        forwards = source.fetch("forwards").map { |_, guest| ["auto", guest] }
+      end
+      config = Config.from_settings(source, forwards)
       options.each_slice(2) do |flag, mapping|
         match = /\A(\d+):(\d+)\z/.match(mapping.to_s)
         raise ArgumentError, "expected --forward HOST:GUEST" unless flag == "--forward" && match

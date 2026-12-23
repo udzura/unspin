@@ -70,9 +70,20 @@ module Unspin
       nil
     end
 
+    def check_unused!
+      return unless directory?
+      if metadata || File.exist?(disk) || File.symlink?(disk) || File.socket?(socket)
+        raise ArgumentError, "instance #{name} already exists"
+      end
+    end
+
     # Publish only once the guest is ready. Never persist provisioner bodies.
     def record(config)
       info = {"template" => config.fetch("template"), "ports" => config.fetch("ports")}
+      info["from"] = config["from"]
+      if config["detached"]
+        info["boot"] = Snapshots.settings(config).merge("forwards" => config.fetch("forwards"))
+      end
       Tempfile.create(".instance", dir) do |file|
         file.write(JSON.generate(info))
         file.close
@@ -92,7 +103,7 @@ module Unspin
         connection = instance.connect
         connection&.close
         rows << {"name" => name, "template" => info.fetch("template"),
-                 "state" => connection ? "running" : "stopped",
+                 "state" => connection ? "running" : "stopped", "from" => info["from"],
                  "ports" => connection ? info.fetch("ports") : []}
       end
       rows

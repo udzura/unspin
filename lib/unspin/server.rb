@@ -18,6 +18,9 @@ module Unspin
       @lock = File.open(@instance.lock, File::RDWR | File::CREAT | File::NOFOLLOW | File::NONBLOCK, 0o600)
       raise "invalid project lock" unless @lock.stat.file? && @lock.stat.nlink == 1
       raise "another VM is starting or running" unless @lock.flock(File::LOCK_EX | File::LOCK_NB)
+      # Check again under the same lock as up and destroy. An early CLI
+      # check alone cannot exclude another creator of the same instance.
+      @instance.check_unused! if @config["new_instance"]
       @locked = true
       File.unlink(@instance.socket) if File.socket?(@instance.socket)
       initial = start_guest
@@ -294,7 +297,7 @@ module Unspin
       when "snapshot"
         name = message.fetch("name")
         path = Snapshots.path(name, create: true)
-        metadata = {"settings" => Snapshots.settings(@config), "console" => [@pending].pack("m0")}
+        metadata = Snapshots.metadata(@config, @pending)
         @vm.snapshot(path, metadata: metadata)
         respond(socket, result(0, "saved #{name}\n"))
       when "console"

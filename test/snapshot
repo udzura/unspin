@@ -1,6 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
+require "json"
 require "timeout"
 require "socket"
 require_relative "integration"
@@ -38,10 +39,21 @@ in_project do
   run "exec", "sh", "-ec", "echo later > /home/user/key; echo changed > /dev/shm/key; sync"
   shell("key=changed")
 
+  dir = ".unspin/snapshots/ready"
+  # A pre-template snapshot still needs its original Unfile.
+  manifest = "#{dir}/manifest.json"
+  original = File.read(manifest)
+  legacy = JSON.parse(original)
+  legacy["metadata"].delete("origin")
+  File.write(manifest, JSON.generate(legacy))
   File.write("Unfile", "Unspin.configure { |c| c.vm.persistent = false }")
   run "restore", "ready", success: false
   File.write("Unfile", file)
-  dir = ".unspin/snapshots/ready"
+  run "restore", "ready"
+  raise "legacy state" unless run(*read) == initial
+  run "exec", "sh", "-ec", "echo later > /home/user/key; echo changed > /dev/shm/key; sync"
+  File.write(manifest, original)
+  File.write("Unfile", 'raise "restore must use saved settings"')
   %w[memory disk].each do |base|
     path = "#{dir}/#{base}.bin"
     size = File.size(path)
