@@ -7,7 +7,7 @@ console, run commands over vsock and shut it down from the same directory.
 
 [Fluxpinel](https://github.com/matz/spinel/tree/2fd3bb6c2de760604359e48ec71d78b7be4b95f2/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
-[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/edfb446565653f1b8000d43c2faed6c05a5e0b89)
+[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/bf48d4de41913ca85f4c373f419f2bc8e6a22f3d)
 and [Wardite](https://github.com/udzura/wardite/tree/v1.5.0-rc2) into one
 native executable. The guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
@@ -140,7 +140,13 @@ running VM. The replacement disk is installed only after the guest answers
 a command. A failed startup can leave the project stopped.
 
 The console shell, processes, RAM, guest listeners and disk state resume.
-Reconnect host clients and external connections. Read-only shares still
+You can take a snapshot from a second terminal while `unspin exec` is
+running. Once the command has received its input, a restored copy keeps
+running independently. Only the original client receives output and exit
+status from the source. Write results to guest files to use them in a fork.
+Guest-local Unix sockets and loopback connections can continue when
+both peers are inside the VM. Reconnect host clients and external
+connections. Read-only shares still
 refer to live host files. The same directory and open file identities
 must remain available. Files modified outside the guest are not rolled back.
 
@@ -149,6 +155,34 @@ and, for persistent guests, sparse disk extents in `disk.bin`. Treat this as
 sensitive local data. Only restore snapshots you trust. Each save is
 reusable and survives `halt` and `destroy`. Run `test/snapshot` from a
 source build with networking enabled to exercise the full lifecycle.
+
+## Fork a snapshot
+
+From the source project, choose new directory names. The source VM can
+be running or stopped.
+
+```sh
+unspin fork ready agent-1
+unspin fork ready agent-2
+(cd agent-1 && unspin exec sh -c 'echo one > /dev/shm/key')
+(cd agent-2 && unspin exec cat /dev/shm/key)  # original
+(cd agent-1 && unspin halt)
+(cd agent-2 && unspin halt)
+```
+
+Each directory has its own Unfile, VM, control socket and writable storage.
+The guest starts at the saved point, including its hostname and boot ID.
+Changes to processes or files inside a fork stay local to it. Deleting the
+source snapshot after startup leaves both forks usable. Use `snapshot`,
+`restore` and `destroy` from inside each project as usual. An ordinary
+`up` after a halt cold boots that project's disk.
+
+Forks share the same read-only host directory if configured. The generated
+Unfile uses its absolute path and omits provisioning and the original host
+port bindings. For a networked guest listening on port 9000, use
+`unspin fork ready agent-3 --forward 18081:9000` to reach that instance
+on 127.0.0.1 port 18081. Repeat `--forward` for other ports. A failed
+startup leaves the new project and host log for diagnosis.
 
 ## Unfile
 

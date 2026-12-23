@@ -1,0 +1,107 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "socket"
+require "timeout"
+require_relative "integration"
+
+def echo(port)
+  Timeout.timeout(15) do
+    TCPSocket.open("127.0.0.1", port) do |client|
+      client.write("hello\n")
+      raise "listener lost" unless client.gets == "hello\n"
+    end
+  end
+end
+
+in_project do
+  branches = ["agent-1", "agent 2"]
+  first, second = TCPServer.open("127.0.0.1", 0) do |a|
+    TCPServer.open("127.0.0.1", 0) { |b| [a.local_address.ip_port, b.local_address.ip_port] }
+  end
+  Dir.mkdir("source dir")
+  File.write("source dir/file", "shared")
+  File.write("Unfile", <<~RUBY)
+    Unspin.configure do |c|
+      c.vm.name = "seed"
+      c.vm.share "source dir", "/mnt/source"
+      c.vm.provision :shell, inline: "echo once >> /home/user/count"
+      c.vm.forward host: #{first}, guest: 9000
+    end
+  RUBY
+  run "up", "--quiet"
+  run "exec", "sh", "-ec", <<~SH
+    echo initial > /home/user/key
+    echo initial > /dev/shm/key
+    sleep 3600 </dev/null >/dev/null 2>&1 &
+    echo $! > /dev/shm/pid
+    nc -lk -p 9000 -e /bin/cat </dev/null >/dev/null 2>&1 &
+    sync
+  SH
+  read = %w[exec cat /proc/sys/kernel/random/boot_id /dev/shm/pid /home/user/count]
+  expected = run(*read)
+  run "snapshot", "ready"
+  run "fork", "ready", ".", success: false
+  File.symlink("source dir", "link")
+  run "fork", "ready", "link", success: false
+  run "fork", "ready", "bad", "--forward", "invalid", success: false
+  run "fork", "../ready", "bad", success: false
+  raise "unsafe fork" if File.exist?("link/Unfile") || File.exist?("bad")
+  run "exec", "sh", "-ec", "echo source >/home/user/key; echo source >/dev/shm/key; sync"
+  begin
+    attempts = branches.map.with_index do |dir, i|
+      flags = i.zero? ? ["--forward", "#{second}:9000"] : []
+      Thread.new { run "fork", "ready", dir, *flags }
+    end
+    attempts.each(&:value)
+    echo(first)
+    echo(second)
+    run "fork", "ready", branches.first, success: false
+    files = (["."] + branches).map { |dir| File.stat("#{dir}/.unspin/data.ext4").ino }
+    raise "shared disk" unless files.uniq.size == 3
+    run "snapshot", "--delete", "ready"
+    branches.each_with_index do |dir, i|
+      Dir.chdir(dir) do
+        raise "copied provisioner" unless run("validate").include?("0 provisioners")
+        raise "different guest" unless run(*read) == expected
+        raise "bad share" unless run("exec", "cat", "/mnt/source/file") == "shared"
+        raise "bad restore" unless run("exec", "cat", "/home/user/key", "/dev/shm/key") == "initial\ninitial\n"
+        run "exec", "sh", "-ec", "echo #{i} >/home/user/key; echo #{i} >/dev/shm/key; sync"
+      end
+    end
+    Dir.chdir(branches.first) do
+      run "exec", "sh", "-ec", 'kill "$(cat /dev/shm/pid)"'
+      run "halt"
+      run "up", "--quiet"
+      raise "fork disk lost" unless run("exec", "cat", "/home/user/key") == "0\n"
+      run "destroy", "--force"
+    end
+    [[branches.last, "1"], [".", "source"]].each do |dir, key|
+      Dir.chdir(dir) do
+        run "exec", "sh", "-ec", 'kill -0 "$(cat /dev/shm/pid)"'
+        raise "leaked write" unless run("exec", "cat", "/home/user/key", "/dev/shm/key") == "#{key}\n#{key}\n"
+      end
+    end
+  ensure
+    branches.each { |dir| Dir.chdir(dir) { run "halt" } if File.directory?(dir) }
+  end
+end
+
+in_project do
+  File.write("Unfile", "Unspin.configure { |c| c.vm.persistent = false }")
+  run "up", "--quiet"
+  run "exec", "sh", "-ec", "echo ram >/dev/shm/key"
+  run "snapshot", "ready"
+  run "halt"
+  run "fork", "ready", "child"
+  Dir.chdir("child") do
+    raise "unexpected persistent disk" if File.exist?(".unspin/data.ext4")
+    raise "missing RAM" unless run("exec", "cat", "/dev/shm/key") == "ram\n"
+    run "snapshot", "next"
+    run "restore", "next"
+  ensure
+    run "halt"
+  end
+  raise "started source" unless run("status").strip == "stopped"
+end
+puts "Two concurrent forks, independent processes and disks, port remapping and memory-only fork OK"

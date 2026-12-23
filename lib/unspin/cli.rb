@@ -24,6 +24,7 @@ module Unspin
         snapshots       List this project's saved states
         snapshot --delete NAME   Permanently remove a saved state
         restore NAME    Replace the VM and its disk with the saved state
+        fork NAME DIR [--forward HOST:GUEST]    Start a copy in a new directory
         destroy [--force]   Stop the VM and delete this project's disk and logs
         logs [--host]   Print the last boot log or the host diagnostics
         doctor          Check the installation and cached images offline
@@ -43,7 +44,7 @@ module Unspin
       force = command == "destroy" && args.first == "--force"
       host_log = command == "logs" && args.first == "--host"
       args.shift if quiet || force || host_log
-      if %w[snapshot snapshots restore].include?(command)
+      if %w[snapshot snapshots restore fork].include?(command)
         require_relative "snapshots"
         return snapshot_command(command, args)
       end
@@ -136,6 +137,7 @@ module Unspin
         puts "deleted #{args.last}"
         return 0
       end
+      return fork_snapshot(args) if command == "fork"
       unless %w[snapshot restore].include?(command) && args.size == 1
         raise ArgumentError, "unexpected arguments. See unspin --help"
       end
@@ -146,6 +148,28 @@ module Unspin
       config = Unspin.read_config
       path = Snapshots.verify(name, config)
       start(false, restart: true, config: config, restore: path)
+    end
+
+    def fork_snapshot(args)
+      require_relative "fork"
+      name, dir = args.shift(2)
+      raise ArgumentError, "usage: unspin fork NAME DIR [--forward HOST:GUEST]" unless dir && !dir.empty?
+      state_directory
+      source = Unspin.read_config
+      path = Snapshots.verify(name, source)
+      project = Fork.new(source, args)
+      VM.check_build
+      VM.check_network if source.fetch("network")
+      project.create(dir)
+      Dir.chdir(dir) do
+        code = start(false, config: project.settings, restore: path)
+        if code.zero?
+          puts "forked #{name} into #{dir}"
+        else
+          warn "fork failed. See #{File.join(dir, LOG)}"
+        end
+        return code
+      end
     end
 
     def start(quiet, restart: false, config: Unspin.read_config, restore: nil)
