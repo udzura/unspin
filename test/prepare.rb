@@ -15,8 +15,8 @@ Dir.mktmpdir("unspin-prepare") do |dir|
   root = File.join(dir, "shared installation")
   home = File.join(dir, "private home")
   FileUtils.mkdir_p(root)
-  FileUtils.cp_r(%w[unspin lib].map { |name| File.expand_path("../#{name}", __dir__) }, root)
-  cli = File.join(root, "unspin")
+  FileUtils.cp_r(%w[exe lib].map { |name| File.expand_path("../#{name}", __dir__) }, root)
+  cli = File.join(root, "exe/unspin")
   binary = File.join(root, "build/bin/unspin-vm")
   FileUtils.mkdir_p(File.dirname(binary))
   ENV["UNSPIN_HOME"] = home
@@ -50,7 +50,8 @@ Dir.mktmpdir("unspin-prepare") do |dir|
   SH
 
   Dir.chdir(dir) do
-    raise "missing setup hint" unless prepare(cli, {}, success: false).last.include?("./setup")
+    hint = prepare(cli, {}, success: false).last.strip
+    raise "missing setup hint" unless hint.end_with?("Run ./script/setup in #{File.realpath(root)}")
     File.chmod(0o755, binary)
     paths = 2.times.map { Thread.new { prepare(cli).first } }.map(&:value)
     wmir = paths.first

@@ -25,22 +25,22 @@ mkdir -p "$stage/tools"
 ln -s "$src/fluxpinel/build/fluxpinel" "$stage/tools/fluxpinel"
 export PATH="$stage/tools:$src/bin:$PATH"
 pkg-config --exists 'slirp >= 4.9' || { echo 'Install libslirp >= 4.9 and pkgconf' >&2; exit 1; }
-./setup
+./script/setup
 ruby test/prepare.rb
-version=$(./unspin --version | awk '{print $2}')
+version=$(./exe/unspin --version | awk '{print $2}')
 tag=v$version
 name=unspin-$tag-macos-arm64
 out="$stage/$name"
 pkg=wardite-unkernel-0.3.0
 app="$stage/app"
-mkdir -p "$out/bin" "$out/licenses" "$out/libexec/bin" "$app/vendor/packages/$pkg"
+mkdir -p "$out/bin" "$out/licenses" "$out/libexec/bin" "$app/exe" "$app/vendor/packages/$pkg"
 cp -R lib "$app/"
 cp -R "vendor/packages/$pkg/lib" "$app/vendor/packages/$pkg/"
 # Keep the sample in sync with the source CLI. User Unfiles still use load.
 ruby -e 'puts "module Unspin", "  BUNDLED_UNFILE = #{File.read(ARGV.first).dump}.freeze", "end"' \
   examples/alpine/Unfile > "$app/main.rb"
-cp unspin "$app/unspin.rb"
-echo 'require_relative "unspin"' >> "$app/main.rb"
+cp exe/unspin "$app/exe/unspin.rb"
+echo 'require_relative "exe/unspin"' >> "$app/main.rb"
 make -C "$src/fluxpinel" -f Makefile -f "$PWD/packaging/unspin.mk" -j"$jobs" \
   BUILD=build/unspin EMBED=1 EMBED_EXTRA="app=$app" IRB_LIBS_DIR="$stage/no-irb" build/unspin/fluxpinel
 cp "$src/fluxpinel/build/unspin/fluxpinel" "$out/bin/unspin"

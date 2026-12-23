@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Run with CRuby on macOS. Each argument is an unspin checkout after ./setup.
+# Run with CRuby on macOS. Each argument is an unspin checkout after ./script/setup.
 require "digest"
 require "fileutils"
 require "json"
@@ -10,16 +10,19 @@ require "tmpdir"
 class AlpineBenchmark
   def initialize(root, execs)
     @execs = execs
-    @cli = File.join(root, "unspin")
+    # Compare against earlier releases that kept both scripts at the root.
+    legacy = File.file?(File.join(root, "setup"))
+    @cli = File.join(root, legacy ? "unspin" : "exe/unspin")
+    setup = legacy ? "./setup" : "./script/setup"
     @example = File.join(root, "examples/alpine/Unfile")
     vm = File.join(root, "build/bin/unspin-vm")
-    raise "Run ./setup in #{root}" unless File.executable?(vm)
+    raise "Run #{setup} in #{root}" unless File.executable?(vm)
     lock = File.read(File.join(root, "spin.lock"))[/^\[lock\.wardite\]\n[^\[]+/]
     raise "No Wardite entry in #{root}/spin.lock" unless lock
     version = lock[/^version = "([^"]+)"/, 1]
     revision = lock[/^ref = "([0-9a-f]{40})"/, 1]
     stamp = File.join(root, "vendor/packages/wardite-#{version}/.spin-sha")
-    raise "Run ./setup in #{root}" unless revision && File.file?(stamp) && File.read(stamp).strip == revision
+    raise "Run #{setup} in #{root}" unless revision && File.file?(stamp) && File.read(stamp).strip == revision
     @info = {
       wardite: revision,
       binary_bytes: File.size(vm),
