@@ -325,8 +325,15 @@ end
 Connect to `127.0.0.1:8080` on the host. The guest service should listen on
 its Ethernet address or `0.0.0.0:3000`. Forwarding enables IPv4, including
 outgoing connections. An explicit `network = false` conflicts with forwarding.
-Add multiple rules using distinct host ports. A bind error aborts startup and
-releases earlier listeners. Stop and start the VM to change the rules.
+Fixed host ports must be distinct. A fixed-port bind error aborts startup
+and releases earlier listeners.
+
+Use `vm.forward guest: 3000, host: :auto` inside a template to run several
+copies of the same service. Each rule gets a free loopback port at boot.
+Use `unspin status --target foobar` or `unspin ps --json` to discover the
+current mappings. The JSON `ports` array contains `[host, guest]` pairs.
+After a restart or restore an automatic port can change. Stopped instances
+report no bindings.
 
 ## Share a directory
 
