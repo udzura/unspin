@@ -27,6 +27,11 @@ in_project do
   run "validate", success: false
   File.write("Unfile", "Unspin.configure { |c| c.vm.template('../bad') {} }")
   run "validate", success: false
+  [-1, 4097, 1.5, "16", nil, true].each do |value|
+    File.write("Unfile", "Unspin.configure { |c| c.vm.gc_full_interval = #{value.inspect} }")
+    error = run("validate", success: false)
+    raise error unless error.include?("gc_full_interval must be an integer from 0 to 4096")
+  end
   raise "created state on invalid input" if File.exist?(".unspin")
 
   Dir.mkdir(".unspin", 0o700)

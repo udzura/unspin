@@ -20,6 +20,8 @@ Dir.mktmpdir("unspin-prepare") do |dir|
   binary = File.join(root, "build/bin/unspin-vm")
   FileUtils.mkdir_p(File.dirname(binary))
   ENV["UNSPIN_HOME"] = home
+  ENV.delete("SPINEL_GC_HEADROOM_KB")
+  ENV.delete("SPINEL_GC_FULL_INTERVAL")
   ENV["PATH"] = "#{dir}:#{ENV.fetch('PATH')}"
   # Local fixtures preserve the real fetch, lock and verification paths.
   images = File.join(root, "lib/unspin/images.rb")
@@ -42,7 +44,7 @@ Dir.mktmpdir("unspin-prepare") do |dir|
     #!/bin/sh
     set -eu
     test "$1" = --compile-wmir
-    echo "$SPINEL_GC_HEADROOM_KB" >> "$3.calls"
+    echo "$SPINEL_GC_HEADROOM_KB $SPINEL_GC_FULL_INTERVAL" >> "$3.calls"
     if [ -n "${FAIL_PREPARE:-}" ]; then exit 7; fi
     sleep 0.1
     cp "$2" "$3.new"
@@ -55,7 +57,7 @@ Dir.mktmpdir("unspin-prepare") do |dir|
     File.chmod(0o755, binary)
     paths = 2.times.map { Thread.new { prepare(cli).first } }.map(&:value)
     wmir = paths.first
-    raise "duplicate compilation or wrong default" unless paths.uniq.size == 1 && File.read("#{wmir}.calls") == "65536\n"
+    raise "duplicate compilation or wrong default" unless paths.uniq.size == 1 && File.read("#{wmir}.calls") == "65536 16\n"
     raise "unexpected state" if File.exist?(".unspin") || File.exist?("#{root}/build/images")
     raise "duplicate downloads" unless File.readlines("#{home}/fetches").size == 2
     raise "offline reuse" unless prepare(cli, {"OFFLINE" => "1"}).last.empty?
@@ -69,14 +71,38 @@ Dir.mktmpdir("unspin-prepare") do |dir|
     File.open(binary, "a") { |file| file.puts "# new VM" }
     prepare(cli, {"FAIL_PREPARE" => "1"}, success: false)
     raise "lost previous image" unless File.read(wmir) == "unkernel.wasm"
-    fresh = prepare(cli, {"SPINEL_GC_HEADROOM_KB" => "4096"}).first
+    fresh = prepare(cli, {"SPINEL_GC_HEADROOM_KB" => "4096", "SPINEL_GC_FULL_INTERVAL" => "0"}).first
     raise "stale VM" if fresh == wmir
-    raise "ignored user override" unless File.readlines("#{fresh}.calls").last == "4096\n"
+    raise "ignored user override" unless File.readlines("#{fresh}.calls").last == "4096 0\n"
     File.write(fresh, "stale")
     prepare(cli)
     raise "unrepaired kernel" unless File.read(fresh) == "unkernel.wasm"
     File.link("#{fresh}.sha256", "other-file")
     raise "unsafe stamp" unless prepare(cli, {}, success: false).last.include?("invalid kernel stamp")
+
+    # Capture the actual launch environment without starting a guest.
+    File.write(File.join(root, "lib/unspin/server.rb"), <<~'RUBY')
+      class Unspin::Server
+        def run
+          STDIN.gets
+          File.write("interval", ENV.fetch("SPINEL_GC_FULL_INTERVAL"))
+          puts JSON.generate("code" => 0)
+          0
+        end
+      end
+    RUBY
+    File.write("Unfile", <<~'RUBY')
+      Unspin.configure do |config|
+        config.vm.gc_full_interval = 8
+        config.vm.template(:worker) { |vm| vm.gc_full_interval = 4096 }
+      end
+    RUBY
+    [["default", nil, "8"], ["worker", nil, "4096"], ["worker", "0", "0"]].each do |template, override, expected|
+      env = {"SPINEL_GC_FULL_INTERVAL" => override}
+      out, err, status = Open3.capture3(env, cli, "up", "--quiet", "--template", template, "--name", template)
+      raise "#{out}#{err}" unless status.success?
+      raise "wrong GC interval for #{template}" unless File.read("interval") == expected
+    end
   end
 end
-puts "Verified downloads, concurrent preparation, cache repair and invalidation OK"
+puts "Verified downloads, concurrent preparation, cache invalidation and GC settings OK"

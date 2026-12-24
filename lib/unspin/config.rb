@@ -10,13 +10,16 @@ module Unspin
   end
 
   class Config
-    attr_accessor :image, :name, :persistent
+    DEFAULT_GC_FULL_INTERVAL = 16
+
+    attr_accessor :image, :name, :persistent, :gc_full_interval
     attr_reader :scripts
 
     def initialize
       @image = "alpine"
       @name = "unspin"
       @persistent = true
+      @gc_full_interval = DEFAULT_GC_FULL_INTERVAL
       @forwards = []
       @scripts = []
     end
@@ -29,6 +32,7 @@ module Unspin
       config.image = source.fetch("image")
       config.persistent = source.fetch("persistent")
       config.network = source.fetch("network")
+      config.gc_full_interval = source["gc_full_interval"] if source.key?("gc_full_interval")
       config.share(source.fetch("share"), source.fetch("share_target")) if source["share"]
       raise ArgumentError, "invalid forwarding rules" unless forwards.is_a?(Array)
       forwards.each do |rule|
@@ -94,8 +98,12 @@ module Unspin
         raise ArgumentError, "expected a hostname of 1 to 63 letters, digits or hyphens"
       end
       raise ArgumentError, "persistent must be true or false" unless persistent == true || persistent == false
+      unless gc_full_interval.is_a?(Integer) && gc_full_interval.between?(0, 4096)
+        raise ArgumentError, "gc_full_interval must be an integer from 0 to 4096"
+      end
       raise ArgumentError, "cannot forward ports with network disabled" if !network && !@forwards.empty?
       {"name" => name, "image" => image, "persistent" => persistent,
+       "gc_full_interval" => gc_full_interval,
        "network" => network, "forwards" => @forwards,
        "scripts" => scripts, "share" => @share,
        "share_target" => @share_target}
