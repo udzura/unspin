@@ -31,6 +31,7 @@ in_project do
       config.vm.template :rails do |vm|
         vm.name = "web"
         vm.gc_full_interval = 8
+        vm.idle_gc = true
         vm.forward guest: 9000, host: :auto
         vm.provision :shell, inline: "echo once >> /home/user/boots"
       end
@@ -72,6 +73,7 @@ in_project do
       raise info.inspect unless info["from"] == "ready" && info["template"] == "rails"
       boot = JSON.parse(File.read(".unspin/vms/#{id}/instance.json")).fetch("boot")
       raise "lost GC interval" unless boot["gc_full_interval"] == 8
+      raise "lost idle GC" unless boot["idle_gc"] == true
       raise "unexpected project" if File.exist?(id)
       raise "state mismatch" unless run("exec", "--target", id, *read) == expected
       host, guest = info.fetch("ports").fetch(0)

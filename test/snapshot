@@ -46,6 +46,7 @@ in_project do
   legacy = JSON.parse(original)
   legacy["metadata"].delete("origin")
   legacy["metadata"]["settings"].delete("gc_full_interval")
+  legacy["metadata"]["settings"].delete("idle_gc")
   File.write(manifest, JSON.generate(legacy))
   File.write("Unfile", "Unspin.configure { |c| c.vm.persistent = false }")
   run "restore", "ready", success: false

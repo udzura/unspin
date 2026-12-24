@@ -302,6 +302,12 @@ end
   to apply changes to a running VM. `SPINEL_GC_FULL_INTERVAL` overrides the
   Unfile for that launch. Snapshots and forks keep the template value.
   Standalone `unspin prepare` uses the environment or the default.
+- Set `config.vm.idle_gc = true` to allow an extra full collection when
+  Linux is idle. It defaults to `false` per template. Restart the VM to
+  apply changes. Snapshots and forks retain the setting. The VM waits for
+  500 ms of quiet, at least 45 ms of timer budget and five seconds since
+  it last observed a full GC. It collects at most once per idle period.
+  Regular GC continues. Input arriving during collection may have to wait.
 - Persistent storage is on by default. The default instance's disk is
   `.unspin/data.ext4`. Files under `/home/user` survive a clean restart.
   With `persistent = false` the VM leaves this disk detached.

@@ -70,6 +70,21 @@ end
 一時的に上書きするには、起動時に `SPINEL_GC_FULL_INTERVAL=0 unspin up` のように指定する。
 スナップショットや fork には Unfile 側の設定が引き継がれる。
 
+Linux の待機中にもホスト側の全世代 GC を追加したいときは、次のように指定する。
+
+```ruby
+Unspin.configure do |config|
+  config.vm.idle_gc = true
+end
+```
+
+既定は `false`。テンプレートごとに設定でき、起動中の VM には `unspin restart` で反映する。
+スナップショットや fork でも設定を引き継ぐ。定期 GC はそのまま続く。
+起動後に 500 ms 以上操作がなく、次のタイマーまで 45 ms 以上あり、入力や割り込みが
+保留されていないときに、アイドル期間ごとに最大 1 回実行する。
+全世代 GC を検出してから 5 秒間は見送る。GC 中に届いたリクエストは完了まで待つ場合がある。
+`unspin logs --host` の `[host] idle_gc` 行で実行を確認できる。
+
 ## 1 つの Unfile で複数の VM を使う
 
 テンプレートは起動時の設定、インスタンスは個別の VM を表す。例えば次の Unfile を用意する。
