@@ -55,6 +55,21 @@ unspin status
 
 最後に `stopped` と表示される。`stop` でも停止できる。ホスト側の診断ログは `.unspin/host.log` に残る。
 
+## 全世代 GC の間隔を調整する
+
+ホスト側の Spinel は、既定で GC 16 回ごとに全世代を回収する。
+`config.vm.gc_full_interval` には 1〜4096 の整数を指定できる。`0` は自動調整に戻す。
+テンプレートごとに設定でき、起動中の VM には `unspin restart` で反映する。
+
+```ruby
+Unspin.configure do |config|
+  config.vm.gc_full_interval = 8
+end
+```
+
+一時的に上書きするには、起動時に `SPINEL_GC_FULL_INTERVAL=0 unspin up` のように指定する。
+スナップショットや fork には Unfile 側の設定が引き継がれる。
+
 ## 1 つの Unfile で複数の VM を使う
 
 テンプレートは起動時の設定、インスタンスは個別の VM を表す。例えば次の Unfile を用意する。

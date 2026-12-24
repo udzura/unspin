@@ -288,6 +288,7 @@ startup leaves the new project and host log for diagnosis.
 Unspin.configure do |config|
   config.vm.name = "devbox"
   config.vm.image = "alpine"
+  config.vm.gc_full_interval = 8
   config.vm.persistent = true
   config.vm.provision :shell, inline: "echo ready > /etc/demo-state"
   config.vm.provision :shell, path: "setup.sh", privileged: false
@@ -295,6 +296,12 @@ end
 ```
 
 - The hostname defaults to `unspin`. Alpine is the only supported image.
+- `gc_full_interval` sets how often Spinel runs a full collection on the host.
+  The default is every 16 GC cycles. Use an integer from 1 to 4096, or `0`
+  for adaptive scheduling. Set it per template and run `unspin restart`
+  to apply changes to a running VM. `SPINEL_GC_FULL_INTERVAL` overrides the
+  Unfile for that launch. Snapshots and forks keep the template value.
+  Standalone `unspin prepare` uses the environment or the default.
 - Persistent storage is on by default. The default instance's disk is
   `.unspin/data.ext4`. Files under `/home/user` survive a clean restart.
   With `persistent = false` the VM leaves this disk detached.

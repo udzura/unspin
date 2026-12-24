@@ -31,6 +31,7 @@ module Unspin
         file.puts "  config.vm.image = #{@settings.fetch('image').dump}"
         file.puts "  config.vm.persistent = #{@settings.fetch('persistent')}"
         file.puts "  config.vm.network = #{@settings.fetch('network')}"
+        file.puts "  config.vm.gc_full_interval = #{@settings.fetch('gc_full_interval')}"
         if @settings["share"]
           file.puts "  config.vm.share #{@settings.fetch('share').dump}, #{@settings.fetch('share_target').dump}"
         end

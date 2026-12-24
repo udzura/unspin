@@ -272,7 +272,8 @@ module Unspin
       with_stopped_vm {} if restart
       local, remote = UNIXSocket.pair
       log = File.open(@instance.log, File::WRONLY | File::CREAT | File::APPEND | File::NOFOLLOW, 0o600)
-      pid = Process.spawn(VM.environment, COMMAND, "__serve", in: remote, out: remote, err: log)
+      env = VM.environment(gc_full_interval: config.fetch("gc_full_interval"))
+      pid = Process.spawn(env, COMMAND, "__serve", in: remote, out: remote, err: log)
       remote.close
       log.close
       warn BootLog.heading(config.fetch("name")) unless quiet

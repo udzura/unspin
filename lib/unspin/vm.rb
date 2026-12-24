@@ -13,6 +13,7 @@ module Unspin
   end
 end
 
+require_relative "config"
 require_relative "images"
 
 module Unspin
@@ -28,11 +29,12 @@ module Unspin
     ALPINE = File.join(Images::DIRECTORY, "alpine.erofs")
 
     # Spinel reads these before the compiled Ruby entry point runs.
-    def self.environment
+    def self.environment(gc_full_interval: Config::DEFAULT_GC_FULL_INTERVAL)
       {
         "SPINEL_WORKERS" => ENV.fetch("SPINEL_WORKERS", "2"),
         "WARDITE_MIR_WORKERS" => ENV.fetch("WARDITE_MIR_WORKERS", "1"),
-        "SPINEL_GC_HEADROOM_KB" => ENV.fetch("SPINEL_GC_HEADROOM_KB", "65536")
+        "SPINEL_GC_HEADROOM_KB" => ENV.fetch("SPINEL_GC_HEADROOM_KB", "65536"),
+        "SPINEL_GC_FULL_INTERVAL" => ENV.fetch("SPINEL_GC_FULL_INTERVAL", gc_full_interval.to_s)
       }
     end
 

@@ -4,7 +4,7 @@ module Unspin
   module Snapshots
     DIRECTORY = File.join(STATE, "snapshots")
     NAME = /\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\z/
-    SETTINGS = %w[name image persistent network share share_target].freeze
+    SETTINGS = %w[name image persistent network share share_target gc_full_interval].freeze
 
     def self.validate(name)
       raise ArgumentError, "invalid snapshot name" unless name && NAME.match?(name)
@@ -98,7 +98,10 @@ module Unspin
         template = "default"
         config = Unspin.read_config(template)
       end
-      raise "snapshot does not match settings or images" unless saved == settings(config)
+      expected = settings(config)
+      # Snapshots made before the GC option have no interval to compare.
+      expected.delete("gc_full_interval") unless saved.key?("gc_full_interval")
+      raise "snapshot does not match settings or images" unless saved == expected
       devices = {"guest" => config["image"], "data" => config["persistent"], "net" => config["network"].to_s}
       devices["share"] = [config["share"], config["share_target"]] if config["share"]
       raise "snapshot device mismatch" unless state.devices == devices

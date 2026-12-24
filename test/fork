@@ -24,6 +24,7 @@ in_project do
   File.write("Unfile", <<~RUBY)
     Unspin.configure do |c|
       c.vm.name = "seed"
+      c.vm.gc_full_interval = 0
       c.vm.share "source dir", "/mnt/source"
       c.vm.provision :shell, inline: "echo once >> /home/user/count"
       c.vm.forward host: #{first}, guest: 9000
@@ -62,6 +63,7 @@ in_project do
     run "snapshot", "--delete", "ready"
     branches.each_with_index do |dir, i|
       Dir.chdir(dir) do
+        raise "lost adaptive GC" unless File.read("Unfile").include?("config.vm.gc_full_interval = 0")
         raise "copied provisioner" unless run("validate").include?("0 provisioners")
         raise "different guest" unless run(*read) == expected
         raise "bad share" unless run("exec", "cat", "/mnt/source/file") == "shared"
