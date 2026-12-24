@@ -84,7 +84,8 @@ Dir.mktmpdir("unspin-prepare") do |dir|
     File.write(File.join(root, "lib/unspin/server.rb"), <<~'RUBY')
       class Unspin::Server
         def run
-          STDIN.gets
+          config = JSON.parse(STDIN.gets)
+          File.write("idle_gc", JSON.generate(config.fetch("idle_gc")))
           File.write("interval", ENV.fetch("SPINEL_GC_FULL_INTERVAL"))
           puts JSON.generate("code" => 0)
           0
@@ -94,7 +95,10 @@ Dir.mktmpdir("unspin-prepare") do |dir|
     File.write("Unfile", <<~'RUBY')
       Unspin.configure do |config|
         config.vm.gc_full_interval = 8
-        config.vm.template(:worker) { |vm| vm.gc_full_interval = 4096 }
+        config.vm.template(:worker) do |vm|
+          vm.gc_full_interval = 4096
+          vm.idle_gc = true
+        end
       end
     RUBY
     [["default", nil, "8"], ["worker", nil, "4096"], ["worker", "0", "0"]].each do |template, override, expected|
@@ -102,6 +106,7 @@ Dir.mktmpdir("unspin-prepare") do |dir|
       out, err, status = Open3.capture3(env, cli, "up", "--quiet", "--template", template, "--name", template)
       raise "#{out}#{err}" unless status.success?
       raise "wrong GC interval for #{template}" unless File.read("interval") == expected
+      raise "wrong idle GC for #{template}" unless File.read("idle_gc") == (template == "worker").to_s
     end
   end
 end

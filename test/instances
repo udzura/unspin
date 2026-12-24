@@ -32,6 +32,11 @@ in_project do
     error = run("validate", success: false)
     raise error unless error.include?("gc_full_interval must be an integer from 0 to 4096")
   end
+  [1, "false", nil].each do |value|
+    File.write("Unfile", "Unspin.configure { |c| c.vm.idle_gc = #{value.inspect} }")
+    error = run("validate", success: false)
+    raise error unless error.include?("idle_gc must be true or false")
+  end
   raise "created state on invalid input" if File.exist?(".unspin")
 
   Dir.mkdir(".unspin", 0o700)

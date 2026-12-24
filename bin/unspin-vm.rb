@@ -20,6 +20,7 @@ abort "start the VM with unspin up" unless ARGV.size == 2 && ENV["WARDITE_UNKERN
 
 host = Wardite::Unkernel::Host.new(
   alpine_path: ARGV.fetch(1), console: true, commands: true,
+  idle_gc: ENV["WARDITE_UNKERNEL_IDLE_GC"] == "1",
   devices: ENV["WARDITE_UNKERNEL_DEVICES"].to_s, verbose: true
 )
 exit host.boot(ARGV.fetch(0))
