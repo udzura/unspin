@@ -7,7 +7,7 @@ console, run commands over vsock and shut it down from the same directory.
 
 [Fluxpinel](https://github.com/matz/spinel/tree/2fd3bb6c2de760604359e48ec71d78b7be4b95f2/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
-[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/v0.4.0)
+[wardite-unkernel](https://github.com/udzura/wardite-unkernel/tree/v0.4.1)
 and [Wardite](https://github.com/udzura/wardite/tree/v1.5.0) into one
 native executable. The guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
@@ -56,7 +56,7 @@ after an upgrade. Keep both PATH entries in new shells. Neither the CLI
 nor the running VM needs a separate CRuby install.
 
 After setup, `build/bin/unspin-vm --version` should report
-`wardite-unkernel 0.4.0 / Wardite 1.5.0`. The next `unspin up` rebuilds the
+`wardite-unkernel 0.4.1 / Wardite 1.5.0`. The next `unspin up` rebuilds the
 prepared kernel if the VM executable changed.
 
 ## Prepare the kernel
