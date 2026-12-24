@@ -9,5 +9,5 @@ requested = "v1.5.0"
 [lock.wardite-unkernel]
 version = "0.4.0"
 git = "https://github.com/udzura/wardite-unkernel.git"
-ref = "8cdb957f8e74511061e1884b7619e5c9e6db35ba"
+ref = "b6cfc4f9a5b32cf2b6d1238fc924e0b5389464ff"
 requested = "codex/idle-gc"
