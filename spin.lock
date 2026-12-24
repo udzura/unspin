@@ -7,7 +7,7 @@ ref = "0bc2e4a44ff7dc3c1559ef7f0e1a96d50ecc5964"
 requested = "v1.5.0"
 
 [lock.wardite-unkernel]
-version = "0.4.0"
+version = "0.4.1"
 git = "https://github.com/udzura/wardite-unkernel.git"
-ref = "394b55cbdd275ee8a0035bd5d7ae83941a1d5c55"
-requested = "main"
+ref = "84f3ded4677d899ee36a6d63a9a1ffceb552c265"
+requested = "v0.4.1"

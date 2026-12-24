@@ -2,7 +2,7 @@
 # Build ahead of time so the device also works in a read-only installation.
 set -eu
 cd "$(dirname "$0")/.."
-pkg=vendor/packages/wardite-unkernel-0.4.0
+pkg=vendor/packages/wardite-unkernel-0.4.1
 mkdir -p "$pkg/build"
 flags=$(pkg-config --cflags --libs 'slirp >= 4.9')
 tmp=$(mktemp "$pkg/build/kwnet.XXXXXXXX")

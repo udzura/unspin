@@ -18,7 +18,7 @@ module Unspin
       end
       check("Controller") do
         require_relative "server"
-        require_relative "../../vendor/packages/wardite-unkernel-0.4.0/lib/wardite/unkernel/nine_p"
+        require_relative "../../vendor/packages/wardite-unkernel-0.4.1/lib/wardite/unkernel/nine_p"
         "vsock and 9P loaded"
       end
       check("Downloads") do

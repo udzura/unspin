@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../../vendor/packages/wardite-unkernel-0.4.0/lib/wardite/unkernel"
+require_relative "../../vendor/packages/wardite-unkernel-0.4.1/lib/wardite/unkernel"
 
 require_relative "snapshots"
 require_relative "ports"

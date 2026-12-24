@@ -63,7 +63,7 @@ module Unspin
     end
 
     def self.open(dir)
-      require_relative "../../vendor/packages/wardite-unkernel-0.4.0/lib/wardite/unkernel/snapshot"
+      require_relative "../../vendor/packages/wardite-unkernel-0.4.1/lib/wardite/unkernel/snapshot"
       raise "no such snapshot: #{File.basename(dir)}" unless File.exist?(dir)
       Wardite::Unkernel::Snapshot.new(dir)
     end
