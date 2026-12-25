@@ -1,0 +1,28 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+require_relative "integration"
+
+in_project do
+  run "stats", "--bad", success: false
+  run "stats", "--json", "--json", success: false
+  raise unless run("stats", "--target", "web", "--json", success: false).include?("stopped")
+  raise "stats created project state" if File.exist?(".unspin")
+  File.write("Unfile", "Unspin.configure { |c| c.vm.network = true }")
+  begin
+    run "up", "--name", "web", "--quiet"
+    File.write("Unfile", 'raise "unexpected Unfile evaluation"')
+    table = run("stats", "--target", "web")
+    raise table unless table.include?("BLOCK R / W") && table.lines.last.start_with?("web ")
+    data = JSON.parse(run("stats", "--json", "--target", "web"))
+    raise data.inspect unless data["name"] == "web" && data["interval_seconds"].positive? &&
+      data["cpu_percent"].between?(0, 100) && data.dig("memory", "used_bytes").positive? &&
+      data.dig("network", "interfaces").positive? && data.dig("network", "rx_bytes_per_second") >= 0 &&
+      data.dig("block_io", "read_bytes_per_second") >= 0 && data["processes"].positive?
+    raise unless run("stats", success: false).include?("stopped")
+  ensure
+    run "halt", "--target", "web"
+  end
+end
+puts "Guest stats CLI OK"
