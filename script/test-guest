@@ -16,6 +16,8 @@ test/instances
 test/diagnostics
 test/exec
 test/agent
+ruby test/stats.rb
+test/stats
 test/snapshot
 test/fork
 test/named-fork

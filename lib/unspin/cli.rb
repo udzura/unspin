@@ -29,6 +29,7 @@ module Unspin
         logs [--host]   Print the last boot log or the host diagnostics
         doctor          Check the installation and cached images offline
         status          Show the state of one instance
+        stats [--json]  Sample guest CPU, memory, network, block I/O and processes
         console         Enter the guest shell (exit logs out, Ctrl+] detaches)
         cp SRC DST      Copy one file (prefix the guest path with :/)
         exec [-i] [--user USER] [--] CMD ...    Run a guest command over vsock
@@ -49,6 +50,7 @@ module Unspin
         raise ArgumentError, "usage: unspin ps [--json]" unless args.empty? || args == ["--json"]
         return list_instances(args.first == "--json")
       end
+      return stats(args) if command == "stats"
       quiet = %w[up restart].include?(command) && args.first == "--quiet"
       force = command == "destroy" && args.first == "--force"
       host_log = command == "logs" && args.first == "--host"
@@ -102,7 +104,7 @@ module Unspin
 
     private
 
-    TARGETS = %w[status logs restart halt stop destroy exec sudo cp console provision snapshot restore].freeze
+    TARGETS = %w[status stats logs restart halt stop destroy exec sudo cp console provision snapshot restore].freeze
 
     # Leave guest arguments untouched, even if they look like unspin flags.
     def select_instance(command, args)
@@ -162,6 +164,33 @@ module Unspin
         print_table(table)
       end
       0
+    end
+
+    def stats(args)
+      raise ArgumentError, "usage: unspin stats [--target NAME] [--json]" unless args.empty? || args == ["--json"]
+      require "stringio"
+      require_relative "stats"
+      previous = guest_sample
+      sleep 1
+      current = guest_sample
+      report = Stats.new(@instance.name, previous, current).report
+      if args.include?("--json")
+        puts JSON.generate(report)
+      else
+        print_table([Stats::HEADER, Stats.row(report)])
+      end
+      0
+    end
+
+    def guest_sample
+      socket = @instance.connect if @instance.directory?
+      raise "instance #{@instance.name} is stopped" unless socket
+      output = StringIO.new
+      code = request(socket, "stats", {}, output: output)
+      raise "cannot sample #{@instance.name}" unless code.zero?
+      Stats.parse(output.string)
+    ensure
+      socket&.close
     end
 
     def print_table(rows)

@@ -164,7 +164,7 @@ unspin destroy --target queue --force
 - `up --name NAME` remembers the template selected on the first successful
   boot. To change an instance's template, use a fresh name. `restart` and
   `provision` read the selected template from the current Unfile.
-- Use `--target NAME` with `status`, `exec`, `sudo`, `cp`, `console`, `logs`,
+- Use `--target NAME` with `status`, `stats`, `exec`, `sudo`, `cp`, `console`, `logs`,
   `provision`, `restart`, `halt`, `stop`, `destroy`, `snapshot` and `restore`.
   For exec and sudo put the selector before the guest command. Set
   `UNSPIN_VM` per worker to select an instance without changing anyone
@@ -173,6 +173,26 @@ unspin destroy --target queue --force
   Each named VM keeps its own lock, socket, logs and optional disk in
   `.unspin/vms/NAME/`. The default instance still uses `.unspin/` directly.
   Read-only shares can expose the same host files to several guests.
+
+## Inspect guest resources
+
+```sh
+unspin stats
+unspin stats --target web --json
+```
+
+Run this against a running instance. The first request uploads a small
+Spinel executable to the guest over vsock. Each invocation compares two
+samples roughly one second apart. It reads no Unfile and starts no VM.
+
+- CPU is the share of aggregate guest CPU time spent executing. Memory
+  usage is MemTotal minus MemAvailable. These are guest metrics.
+- Network rates exclude loopback. Block rates cover whole kwblk disks.
+  Both use the actual elapsed guest time. PIDS excludes the collector.
+- JSON includes `interval_seconds`, percentages, memory in bytes and rates
+  in bytes per second. Missing or reset counters yield `null` (`-` in the
+  table). With no non-loopback interface, the table shows `off` and
+  `network.interfaces` is zero. Idle interfaces show zero traffic.
 
 ## Save a named instance and fork it
 
