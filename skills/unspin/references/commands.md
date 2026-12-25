@@ -27,7 +27,7 @@ Use [setup and diagnostics](setup.md) for cache, helper or startup failures.
 | Example | What to read |
 | --- | --- |
 | `unspin ps --json` | Running and stopped instances with `name`, `template`, `state`, `from` and `ports` (host/guest pairs). Omit `--json` for a table. |
-| `unspin stats --target web-a [--json]` | Sample guest CPU, memory, network, block I/O and process count on a running VM. No project code is evaluated. |
+| `unspin stats --target web-a [--json] [--watch]` | Sample guest CPU, memory, network, block I/O and process count on a running VM. No project code is evaluated. Use `--watch --json` for one JSON object per line until interrupted. |
 | `unspin status --target web-a` | Running hostname and port mappings, or `stopped`. A missing instance also reports `stopped` with exit code 0. Check `ps` for existence. |
 | `unspin logs --target web-a` | Last boot log, replaced on each boot. Get provisioner output from the command that ran it. |
 | `unspin logs --target web-a --host` | Controller diagnostics across boots. Use this after a failed start even if the VM never appeared in `ps`. |

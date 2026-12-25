@@ -29,7 +29,7 @@ module Unspin
         logs [--host]   Print the last boot log or the host diagnostics
         doctor          Check the installation and cached images offline
         status          Show the state of one instance
-        stats [--json]  Sample guest CPU, memory, network, block I/O and processes
+        stats [--json] [--watch]  Show guest resource usage once or every second
         console         Enter the guest shell (exit logs out, Ctrl+] detaches)
         cp SRC DST      Copy one file (prefix the guest path with :/)
         exec [-i] [--user USER] [--] CMD ...    Run a guest command over vsock
@@ -167,17 +167,38 @@ module Unspin
     end
 
     def stats(args)
-      raise ArgumentError, "usage: unspin stats [--target NAME] [--json]" unless args.empty? || args == ["--json"]
+      unless args.uniq == args && (args - %w[--json --watch]).empty?
+        raise ArgumentError, "usage: unspin stats [--target NAME] [--json] [--watch]"
+      end
       require "stringio"
       require_relative "stats"
+      watch = args.include?("--watch")
+      json = args.include?("--json")
       previous = guest_sample
-      sleep 1
-      current = guest_sample
-      report = Stats.new(@instance.name, previous, current).report
-      if args.include?("--json")
-        puts JSON.generate(report)
-      else
-        print_table([Stats::HEADER, Stats.row(report)])
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      redraw = false
+      loop do
+        # Include command and rendering time in the next one-second interval.
+        delay = started + 1.0 - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        sleep delay if delay.positive?
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        current = guest_sample
+        report = Stats.new(@instance.name, previous, current).report
+        begin
+          if json
+            puts JSON.generate(report)
+          else
+            print "\e[2A\e[J" if redraw
+            width = print_table([Stats::HEADER, Stats.row(report)])
+            redraw = watch && STDOUT.tty? && ENV["TERM"] != "dumb" && width < STDOUT.winsize.last
+          end
+          STDOUT.flush
+        rescue Errno::EPIPE
+          raise unless watch
+          break # A downstream consumer such as head has enough samples.
+        end
+        break unless watch
+        previous = current
       end
       0
     end
@@ -198,6 +219,7 @@ module Unspin
       rows.each do |row|
         puts row.each_index.map { |i| row[i].ljust(widths[i]) }.join("  ").rstrip
       end
+      widths.sum + 2 * (widths.length - 1)
     end
 
     def logs(path)
