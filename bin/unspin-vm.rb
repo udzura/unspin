@@ -16,6 +16,17 @@ if ARGV[0] == "--compile-wmir"
   exit 0
 end
 
+if RUBY_PLATFORM.include?("darwin")
+  module ActivityMonitor
+    ffi_cflags "-Wl,-framework,CoreFoundation"
+    ffi_func :unspin_set_display_name, [:str], :void
+  end
+
+  if ENV["WARDITE_UNKERNEL_EXEC"] == "1" && ARGV.size == 3 && ARGV[0].start_with?("[")
+    ActivityMonitor.unspin_set_display_name("unspin-vm #{ARGV.shift}")
+  end
+end
+
 abort "start the VM with unspin up" unless ARGV.size == 2 && ENV["WARDITE_UNKERNEL_EXEC"] == "1"
 
 host = Wardite::Unkernel::Host.new(

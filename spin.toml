@@ -1,6 +1,7 @@
 [package]
 name = "unspin"
 version = "0.3.0"
+sources = ["native/activity_monitor.c"]
 
 [dependencies]
 wardite = { git = "https://github.com/udzura/wardite.git", ref = "v1.5.0" }

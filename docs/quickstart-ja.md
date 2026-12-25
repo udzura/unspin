@@ -146,6 +146,13 @@ unspin destroy --target queue --force
 `.unspin/` 直下、ほかの VM は `.unspin/vms/名前/` に置く。ログ、制御ソケット、
 ディスク、ロックは独立している。読み取り専用の共有先は複数の VM から参照できる。
 
+macOS では、アクティビティモニタと `ps` にプロジェクトのディレクトリ名と
+インスタンス名が `unspin-vm [myapp.foobar]` のように表示される。ゲストのホスト名は変わらない。
+アクティビティモニタへの登録に使う Launch Services の非公開 API が利用できない場合も、
+VM は起動し、`ps` には名前が表示される。両方の表示を無効にするには
+起動時に `UNSPIN_ACTIVITY_MONITOR_NAMES=0` を指定する。起動中の VM に反映するには
+`UNSPIN_ACTIVITY_MONITOR_NAMES=0 unspin restart --target foobar` を実行する。
+
 ## 名前付き VM を保存して同じプロジェクトで分岐する
 
 スナップショットはプロジェクト全体で共有する。既定の VM でも保存名は省略できない。

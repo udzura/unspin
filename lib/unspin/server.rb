@@ -108,7 +108,7 @@ module Unspin
       begin
         @config["ports"] = Ports.bind(@config.fetch("forwards")) do |ports|
           @vm = Wardite::Unkernel.boot(
-            host_command: [VM::BINARY, kernel, VM::ALPINE],
+            host_command: VM.host_command(kernel, @instance.name),
             idle_gc: @config.fetch("idle_gc"),
             data: disk, restore: restore,
             share: @config["share"], share_target: @config["share_target"],
