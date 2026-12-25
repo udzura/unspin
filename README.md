@@ -179,11 +179,16 @@ unspin destroy --target queue --force
 ```sh
 unspin stats
 unspin stats --target web --json
+unspin stats --watch
+unspin stats --watch --json
 ```
 
 Run this against a running instance. The first request uploads a small
 Spinel executable to the guest over vsock. Each invocation compares two
 samples roughly one second apart. It reads no Unfile and starts no VM.
+With `--watch`, the last sample becomes the next baseline. Each update uses
+one guest invocation. Press Ctrl+C to stop watching and leave the VM running.
+Combine `--watch --json` for one flushed JSON object per line (NDJSON).
 
 - CPU is the share of aggregate guest CPU time spent executing. Memory
   usage is MemTotal minus MemAvailable. These are guest metrics.

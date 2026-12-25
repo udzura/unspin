@@ -2,10 +2,12 @@
 # frozen_string_literal: true
 
 require "json"
+require "timeout"
 require_relative "integration"
 
 in_project do
   run "stats", "--bad", success: false
+  run "stats", "--watch", "--watch", success: false
   run "stats", "--json", "--json", success: false
   raise unless run("stats", "--target", "web", "--json", success: false).include?("stopped")
   raise "stats created project state" if File.exist?(".unspin")
@@ -21,6 +23,32 @@ in_project do
       data.dig("network", "interfaces").positive? && data.dig("network", "rx_bytes_per_second") >= 0 &&
       data.dig("block_io", "read_bytes_per_second") >= 0 && data["processes"].positive?
     raise unless run("stats", success: false).include?("stopped")
+
+    Open3.popen3({"UNSPIN_VM" => "web"}, CLI, "stats", "--watch", "--json") do |_, out, err, waiter|
+      begin
+        Timeout.timeout(45) do
+          2.times do
+            sample = JSON.parse(out.readline)
+            raise sample.inspect unless sample["name"] == "web" && sample["interval_seconds"].positive?
+          end
+        end
+      ensure
+        Process.kill("INT", waiter.pid) if waiter.alive?
+      end
+      raise err.read unless waiter.value.exitstatus == 130
+    end
+    Open3.popen3(CLI, "stats", "--target", "web", "--watch") do |_, out, err, waiter|
+      begin
+        Timeout.timeout(45) do
+          raise "missing watch table" unless out.readline.start_with?("NAME")
+          out.close
+          raise err.read unless waiter.value.success?
+        end
+      ensure
+        Process.kill("INT", waiter.pid) if waiter.alive?
+      end
+    end
+    raise "watch stopped the guest" unless run("status", "--target", "web").include?("running")
   ensure
     run "halt", "--target", "web"
   end

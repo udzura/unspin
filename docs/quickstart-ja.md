@@ -60,11 +60,15 @@ unspin status
 ```sh
 unspin stats
 unspin stats --target web --json
+unspin stats --watch
+unspin stats --watch --json
 ```
 
 起動済みのインスタンスを約 1 秒間隔で 2 回計測し、ゲストの CPU 使用率、メモリ使用量と総量、ネットワークとブロック I/O の転送速度、計測プログラムを除いたプロセス数を表示する。初回だけ Spinel 製の計測プログラムを vsock 経由で転送する。ネットワークは無効のままでも使える。
 
 メモリ使用量は Linux の MemTotal と MemAvailable の差で、ホストのメモリ消費量とは異なる。JSON の容量の単位はバイト、転送速度はバイト毎秒。取得できない値は `null`、ループバック以外のインターフェースがない場合は表に `off` と表示する。
+
+`--watch` は直前の計測を再利用し、約 1 秒ごとに表示を更新する。`Ctrl+C` で表示を終了してもゲストは動き続ける。`--watch --json` では 1 行に 1 オブジェクトの JSON を出力する。
 
 ## 全世代 GC の間隔を調整する
 
