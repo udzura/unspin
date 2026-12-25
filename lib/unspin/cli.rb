@@ -31,6 +31,7 @@ module Unspin
         status          Show the state of one instance
         ports [--json]  Show TCP forwards and guest IPv4 listeners
         stats [--json] [--watch]  Show guest resource usage once or every second
+        memory-inspect [--json]   Show logical memory sizes in the VM runtime
         console         Enter the guest shell (exit logs out, Ctrl+] detaches)
         cp SRC DST      Copy one file (prefix the guest path with :/)
         exec [-i] [--user USER] [--] CMD ...    Run a guest command over vsock
@@ -53,6 +54,7 @@ module Unspin
       end
       return ports(args) if command == "ports"
       return stats(args) if command == "stats"
+      return memory_inspect(args) if command == "memory-inspect"
       quiet = %w[up restart].include?(command) && args.first == "--quiet"
       force = command == "destroy" && args.first == "--force"
       host_log = command == "logs" && args.first == "--host"
@@ -106,7 +108,7 @@ module Unspin
 
     private
 
-    TARGETS = %w[status stats ports logs restart halt stop destroy exec sudo cp console provision snapshot restore].freeze
+    TARGETS = %w[status stats ports memory-inspect logs restart halt stop destroy exec sudo cp console provision snapshot restore].freeze
 
     # Leave guest arguments untouched, even if they look like unspin flags.
     def select_instance(command, args)
@@ -173,7 +175,7 @@ module Unspin
         raise ArgumentError, "usage: unspin ports [--target NAME] [--json]"
       end
 
-      output = agent_output("ports")
+      output = control_output("ports")
       if args.first == "--json"
         puts output
       else
@@ -196,6 +198,21 @@ module Unspin
       0
     end
 
+    def memory_inspect(args)
+      unless args.empty? || args == ["--json"]
+        raise ArgumentError, "usage: unspin memory-inspect [--target NAME] [--json]"
+      end
+
+      output = control_output("memory-inspect")
+      if args.first == "--json"
+        puts output
+      else
+        require_relative "memory_report"
+        print_table(MemoryReport.rows(JSON.parse(output)))
+      end
+      0
+    end
+
     def stats(args)
       unless args.uniq == args && (args - %w[--json --watch]).empty?
         raise ArgumentError, "usage: unspin stats [--target NAME] [--json] [--watch]"
@@ -203,7 +220,7 @@ module Unspin
       require_relative "stats"
       watch = args.include?("--watch")
       json = args.include?("--json")
-      previous = Stats.parse(agent_output("stats"))
+      previous = Stats.parse(control_output("stats"))
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       redraw = false
       loop do
@@ -211,7 +228,7 @@ module Unspin
         delay = started + 1.0 - Process.clock_gettime(Process::CLOCK_MONOTONIC)
         sleep delay if delay.positive?
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        current = Stats.parse(agent_output("stats"))
+        current = Stats.parse(control_output("stats"))
         report = Stats.new(@instance.name, previous, current).report
         begin
           if json
@@ -232,7 +249,7 @@ module Unspin
       0
     end
 
-    def agent_output(command)
+    def control_output(command)
       require "stringio"
       socket = @instance.connect if @instance.directory?
       raise "instance #{@instance.name} is stopped" unless socket

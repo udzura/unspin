@@ -70,6 +70,19 @@ unspin stats --watch --json
 
 `--watch` は直前の計測を再利用し、約 1 秒ごとに表示を更新する。`Ctrl+C` で表示を終了してもゲストは動き続ける。`--watch --json` では 1 行に 1 オブジェクトの JSON を出力する。
 
+## VM ランタイムのメモリ内訳を見る
+
+```sh
+unspin memory-inspect
+unspin memory-inspect --target web --json
+```
+
+起動済みの VM に問い合わせて、その時点の内訳を表示する。Unfile の読み込みやゲストへのエージェント転送は行わない。ゲスト Linux の使用量は `unspin stats` で確認できる。
+
+`--json` はインスタンス名 `name` と `kernel`、`host`、`kwemu`、`kwwasi` を返す。容量の単位はバイト。カーネルの線形メモリ、MIR バイトコードやメタデータ、WMIR マッピング、ホストが保持するイメージなどが対象になる。WMIR のレコードはマッピングに含まれる。これらの論理サイズを合計してもプロセスの RSS や物理メモリ使用量にはならない。
+
+現在の unspin では kwemu JIT と kwwasi は無効で、表には `off`、JSON には `kwemu.enabled` が `false`、`kwwasi` が `null` と表示される。
+
 ## 全世代 GC の間隔を調整する
 
 ホスト側の Spinel は、既定で GC 16 回ごとに全世代を回収する。

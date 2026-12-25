@@ -165,7 +165,7 @@ unspin destroy --target queue --force
 - `up --name NAME` remembers the template selected on the first successful
   boot. To change an instance's template, use a fresh name. `restart` and
   `provision` read the selected template from the current Unfile.
-- Use `--target NAME` with `status`, `stats`, `ports`, `exec`, `sudo`, `cp`, `console`, `logs`,
+- Use `--target NAME` with `status`, `stats`, `memory-inspect`, `ports`, `exec`, `sudo`, `cp`, `console`, `logs`,
   `provision`, `restart`, `halt`, `stop`, `destroy`, `snapshot` and `restore`.
   For exec and sudo put the selector before the guest command. Set
   `UNSPIN_VM` per worker to select an instance without changing anyone
@@ -209,6 +209,34 @@ Combine `--watch --json` for one flushed JSON object per line (NDJSON).
   in bytes per second. Missing or reset counters yield `null` (`-` in the
   table). With no non-loopback interface, the table shows `off` and
   `network.interfaces` is zero. Idle interfaces show zero traffic.
+
+## Inspect VM runtime memory
+
+```sh
+unspin memory-inspect
+unspin memory-inspect --target web --json
+```
+
+This command asks a running VM for one sample over its control socket.
+It reads no Unfile, uploads no agent and runs no guest command. Use
+`unspin stats` for the guest's own Linux memory usage.
+
+JSON includes the instance `name` and the four sections returned by
+[`Session#memory_stats`](https://github.com/udzura/wardite-unkernel/blob/d38c46de0a0d7480b59308880798cc28790c25db/README.md#inspect-vm-memory).
+Sizes are integer bytes. The table formats them in binary units.
+
+- `kernel` covers guest-visible linear memory, prepared and pending functions,
+  MIR bytecode, instructions, metadata, decoder buffers, WMIR and native code.
+- `host` covers the initramfs and the read-only root image.
+- `kwemu` reports generated code separately from shared kernel memory.
+- `kwwasi` separates cached Wasm, MIR2 files on disk and worker samples.
+  A worker's last exit sample can outlive the process.
+
+The current VM starts with kwemu JIT and kwwasi off. JSON reports
+`kwemu.enabled: false` and `kwwasi: null`. Inspection does not enable them.
+These are logical sizes. WMIR records are part of the mapping, and mapped
+pages may be nonresident. Adding the rows cannot give process RSS or
+physical footprint.
 
 ## Save a named instance and fork it
 

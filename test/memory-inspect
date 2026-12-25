@@ -1,0 +1,35 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+require_relative "integration"
+
+in_project do
+  run "memory-inspect", "--bad", success: false
+  run "memory-inspect", "--json", "--json", success: false
+  raise unless run("memory-inspect", "--target", "web", "--json", success: false).include?("stopped")
+  raise "memory-inspect created project state" if File.exist?(".unspin")
+
+  File.write("Unfile", "Unspin.configure { |c| c.vm.persistent = false }")
+  begin
+    run "up", "--name", "web", "--quiet"
+    File.write("Unfile", 'raise "unexpected Unfile evaluation"')
+    raise unless run("memory-inspect", success: false).include?("stopped")
+    table = run("memory-inspect", "--target", "web")
+    raise table unless table.start_with?("VM web") && table.match?(/Linear memory\s+128\.0MiB/) &&
+      table.include?("WMIR mapping") && table.match?(/kwemu\s+JIT\s+off/) && table.match?(/kwwasi\s+Service\s+off/)
+    data = JSON.parse(run("memory-inspect", "--json", "--target", "web"))
+    kernel = data.fetch("kernel")
+    raise data.inspect unless data["name"] == "web" && kernel["linear_memory_bytes"] == 128 << 20 &&
+      kernel["mir_bytecode_bytes"].positive? && kernel["prepared_functions"].positive? &&
+      kernel["wmir_record_bytes"].between?(1, kernel.fetch("wmir_mapped_bytes") - 1) &&
+      data.dig("host", "root_image_bytes").positive? && data.dig("kwemu", "enabled") == false &&
+      data.fetch("kwwasi").nil?
+    out, err, status = Open3.capture3({"UNSPIN_VM" => "web"}, CLI, "memory-inspect", "--json")
+    raise err unless status.success? && JSON.parse(out).fetch("name") == "web"
+    run "exec", "--target", "web", "--", "sh", "-ec", 'set -- /tmp/unspin-agent.*; test ! -e "$1"'
+  ensure
+    run "halt", "--target", "web"
+  end
+end
+puts "Live VM memory inspection OK"

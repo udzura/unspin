@@ -265,6 +265,10 @@ module Unspin
     def execute_job(request, vm)
       action = request.fetch("command")
       return provision(request.fetch("scripts"), vm) if action == "provision"
+      if action == "memory-inspect"
+        # This is a VM device request. It needs neither kwtty nor the guest agent.
+        return result(0, JSON.generate({name: @instance.name}.merge(vm.memory_stats)))
+      end
 
       command = if action == "stats" || action == "ports"
         @agent.sample(vm, action)
@@ -305,7 +309,7 @@ module Unspin
       case message.fetch("command")
       when "status"
         respond(socket, result(0, status))
-      when "exec", "provision", "stats", "ports"
+      when "exec", "provision", "stats", "ports", "memory-inspect"
         run_job(socket, message)
         socket = nil
       when "snapshot"
