@@ -21,6 +21,10 @@ module Unspin
         require_relative "../../vendor/packages/wardite-unkernel-0.4.1/lib/wardite/unkernel/nine_p"
         "vsock and 9P loaded"
       end
+      check("Guest agent") do
+        raise "missing unspin-agent. Reinstall unspin or run script/setup" unless File.size?(Agent::BINARY)
+        "unspin-agent available"
+      end
       check("Downloads") do
         raise "install curl for image downloads" unless system("curl", "--disable", "--version", out: File::NULL, err: File::NULL)
         "curl available"

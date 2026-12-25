@@ -22,6 +22,9 @@ add its `bin` directory to PATH. Keep `libexec` next to `bin`.
 the agent skill.
 It resolves `libexec/bin/unspin-vm` and `libexec/bin/kwnet` relative to
 the installed executable, including when launched through a symlink.
+The package also includes a static AArch64 Linux collector in
+`libexec/guest/unspin-agent`. The controller uploads it on demand over vsock
+and runs it as the ordinary Alpine user. No guest package installation is needed.
 The project Unfile is still loaded at runtime.
 Continue at [First boot](#first-boot). See the [build and Homebrew release
 procedure](docs/distribution-ja.md) for packaging and verification.
@@ -31,7 +34,9 @@ procedure](docs/distribution-ja.md) for packaging and verification.
 Tested on Apple Silicon macOS. You need a C compiler, make, git, curl,
 `spin`, `spinel` and `fluxpinel`. If you already have those commands
 from the tested Spinel revision, skip the toolchain build. A local checkout
-of Spinel works without a system-wide install.
+of Spinel works without a system-wide install. Building the guest agent
+requires Ruby with Prism and Zig (`brew install ruby zig` on macOS).
+Linux builds can also use the Zig download pinned in unspin-images.
 
 ```sh
 git clone https://github.com/matz/spinel.git spinel-unspin
@@ -51,7 +56,10 @@ export PATH="$PWD/exe:$PATH"
 ```
 
 The source CLI is `exe/unspin`. The setup script vendors the locked packages
-and compiles `build/bin/unspin-vm`. Stop the guest before rerunning it
+and builds `build/bin/unspin-vm` and `build/guest/unspin-agent`. The agent
+sources and Spinel runtime are pinned under `packaging/`. To reuse the
+matching Spinel checkout, set `SPINEL_DIR` to its absolute path.
+Stop the guest before rerunning setup
 after an upgrade. Keep both PATH entries in new shells. Neither the CLI
 nor the running VM needs a separate CRuby install.
 

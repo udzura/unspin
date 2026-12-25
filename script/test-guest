@@ -15,6 +15,7 @@ test/management
 test/instances
 test/diagnostics
 test/exec
+test/agent
 test/snapshot
 test/fork
 test/named-fork

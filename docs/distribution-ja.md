@@ -2,12 +2,12 @@
 
 macOS 15 以降の arm64 を対象にする。Homebrew の標準プレフィックスは `/opt/homebrew`。
 ビルドには Xcode Command Line Tools、Ruby 4.0、Git、Homebrew の `libffi` と
-`openssl@3`、`libslirp`、`pkgconf` を使う。利用者側ではコンパイラや別途インストールした Ruby は不要。
+`openssl@3`、`libslirp`、`pkgconf`、`zig` を使う。利用者側ではコンパイラや別途インストールした Ruby は不要。
 
 ## ビルドと確認
 
 ```sh
-brew install libffi openssl@3 libslirp pkgconf
+brew install libffi openssl@3 libslirp pkgconf zig
 script/package-macos
 (cd build/dist && shasum -a 256 -c SHA256SUMS)
 test/package build/dist/*.tar.gz
@@ -25,6 +25,7 @@ test/package build/dist/*.tar.gz
 | `bin/unspin` | Fluxpinel、標準ライブラリ、管理用の Ruby コード、サンプル Unfile、`skills/unspin` のスキル一式を内蔵する CLI |
 | `libexec/bin/unspin-vm` | Spinel でコンパイルした VM と WMIR 変換処理 |
 | `libexec/bin/kwnet` | libslirp を使うネットワーク用ヘルパー |
+| `libexec/guest/unspin-agent` | unspin-images の固定リビジョンからビルドしたゲスト用の統計収集プログラム（AArch64 Linux） |
 
 ビルド用の Fluxpinel でソース版を確認した後、`EMBED_EXTRA` と `FX_PROGRAM` を使って
 CLI を作る。利用者が編集する Unfile は実行時に Ruby の `load` で読む。

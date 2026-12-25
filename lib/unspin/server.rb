@@ -4,6 +4,7 @@ require_relative "../../vendor/packages/wardite-unkernel-0.4.1/lib/wardite/unker
 
 require_relative "snapshots"
 require_relative "ports"
+require_relative "agent"
 
 module Unspin
   # One daemon owns the serial terminal, the guest, and the vsock endpoints.
@@ -15,6 +16,7 @@ module Unspin
       @instance = Instance.new(@config.fetch("instance"))
       raise "missing instance directory" unless @instance.directory?
       @jobs = []
+      @agent = Agent.new
       @lock = File.open(@instance.lock, File::RDWR | File::CREAT | File::NOFOLLOW | File::NONBLOCK, 0o600)
       raise "invalid project lock" unless @lock.stat.file? && @lock.stat.nlink == 1
       raise "another VM is starting or running" unless @lock.flock(File::LOCK_EX | File::LOCK_NB)
@@ -270,8 +272,12 @@ module Unspin
           response = if request["command"] == "provision"
             provision(request.fetch("scripts"), vm)
           else
-            command = vm.exec(*request.fetch("argv"), user: request.fetch("user", ""),
-                              stdin: request.fetch("stdin", "").unpack1("m0"))
+            command = if request["command"] == "stats"
+              @agent.sample(vm)
+            else
+              vm.exec(*request.fetch("argv"), user: request.fetch("user", ""),
+                      stdin: request.fetch("stdin", "").unpack1("m0"))
+            end
             result(command.exitstatus || 128 + command.termsig, command.stdout, command.stderr)
           end
         rescue StandardError => error
@@ -292,7 +298,7 @@ module Unspin
       case message.fetch("command")
       when "status"
         respond(socket, result(0, status))
-      when "exec", "provision"
+      when "exec", "provision", "stats"
         run_job(socket, message)
         socket = nil
       when "snapshot"

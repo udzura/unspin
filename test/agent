@@ -1,0 +1,34 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+require "socket"
+require_relative "integration"
+
+def sample
+  UNIXSocket.open(".unspin/control.sock") do |socket|
+    socket.puts JSON.generate("command" => "stats")
+    reply = JSON.parse(socket.gets)
+    raise reply.fetch("stderr").unpack1("m0") unless reply.fetch("code").zero?
+    JSON.parse(reply.fetch("stdout").unpack1("m0"))
+  end
+end
+
+def agents
+  run("exec", "sh", "-ec", 'for f in /tmp/unspin-agent.*; do if test -x "$f"; then echo "$f"; fi; done').lines
+end
+
+in_project do
+  run "init"
+  run "up", "--quiet"
+  raise "eager upload" unless agents.empty?
+  samples = 2.times.map { Thread.new { sample } }.map(&:value)
+  samples.each do |row|
+    raise row.inspect unless row.fetch("version") == 1 && row.fetch("processes").positive?
+  end
+  files = agents
+  raise "expected one upload" unless files.length == 1
+  raise "clock did not advance" unless sample["time_ns"] > samples.last["time_ns"]
+  raise "repeated upload" unless agents == files
+end
+puts "Lazy agent transfer and reuse OK"

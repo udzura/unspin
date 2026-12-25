@@ -43,7 +43,8 @@ jobs:
           make -C "$src/fluxpinel" -j2 EMBED=1 IRB_LIBS_DIR="$RUNNER_TEMP/no-irb" all
           ln -s "$src/fluxpinel/build/fluxpinel" "$src/bin/fluxpinel"
           echo "$src/bin" >> "$GITHUB_PATH"
-      - name: Build the VM and network helper
+          echo "SPINEL_DIR=$src" >> "$GITHUB_ENV"
+      - name: Build the VM, guest agent and network helper
         run: script/setup
       - name: Test image preparation and the source CLI
         run: |

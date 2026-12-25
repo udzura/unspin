@@ -24,9 +24,11 @@ trap cleanup EXIT
   test -x bin/unspin
   test -x libexec/bin/unspin-vm
   test -x libexec/bin/kwnet
+  test -s libexec/guest/unspin-agent
   test "$(find bin libexec ! -type d | LC_ALL=C sort)" = "bin/unspin
 libexec/bin/kwnet
-libexec/bin/unspin-vm"
+libexec/bin/unspin-vm
+libexec/guest/unspin-agent"
 )
 unspin --version
 unspin install-skill
