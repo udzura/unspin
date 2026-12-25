@@ -164,7 +164,7 @@ unspin destroy --target queue --force
 - `up --name NAME` remembers the template selected on the first successful
   boot. To change an instance's template, use a fresh name. `restart` and
   `provision` read the selected template from the current Unfile.
-- Use `--target NAME` with `status`, `stats`, `exec`, `sudo`, `cp`, `console`, `logs`,
+- Use `--target NAME` with `status`, `stats`, `ports`, `exec`, `sudo`, `cp`, `console`, `logs`,
   `provision`, `restart`, `halt`, `stop`, `destroy`, `snapshot` and `restore`.
   For exec and sudo put the selector before the guest command. Set
   `UNSPIN_VM` per worker to select an instance without changing anyone
@@ -436,6 +436,45 @@ Use `unspin status --target foobar` or `unspin ps --json` to discover the
 current mappings. The JSON `ports` array contains `[host, guest]` pairs.
 After a restart or restore an automatic port can change. Stopped instances
 report no bindings.
+
+### Inspect guest listeners
+
+```sh
+unspin ports
+unspin ports --target web --json
+```
+
+The command asks the running VM for its current IPv4 TCP listeners and
+matches them against the host ports bound at boot, including `:auto` ports.
+It shares the guest agent with `stats` and works without reading the Unfile.
+It never connects to a service. A listening socket alone cannot confirm that
+an application is healthy.
+
+```text
+HOST             GUEST           STATE
+127.0.0.1:8080   0.0.0.0:3000    LISTEN
+127.0.0.1:5432   127.0.0.1:5432  LOOPBACK ONLY
+127.0.0.1:6379   6379            NOT LISTENING
+-                0.0.0.0:9000    LISTEN
+```
+
+| State | Meaning |
+| --- | --- |
+| `LISTEN` | A listener matches the forwarding destination or accepts connections on all addresses. For an unforwarded port, a non-loopback listener exists. |
+| `LOOPBACK ONLY` | All listeners on this port bind to guest loopback. Bind to the guest Ethernet address or `0.0.0.0` to receive forwarded traffic. |
+| `NOT LISTENING` | No IPv4 TCP listener exists on this guest port. The guest column shows just the port number. |
+| `ADDRESS MISMATCH` | A service listens on another address, such as a secondary interface, and misses the forwarding destination. |
+
+Rows follow the forwarding rules. Guest ports with no forward come last
+in port order, with `-` in the host column. Multiple local addresses for
+the same guest port appear together. Without networking you can still see
+services listening inside the guest.
+
+JSON contains the instance `name` and a `ports` array. Each row has
+`host_address` and `host_port` (both `null` without a forward), `guest_port`,
+`listen_addresses` and `state` (`listening`, `loopback_only`, `not_listening`
+or `address_mismatch`). An empty array is a successful result. A stopped VM
+or an unreadable guest table returns a nonzero exit code.
 
 ## Share a directory
 
