@@ -34,10 +34,19 @@ CLI を作る。利用者が編集する Unfile は実行時に Ruby の `load` 
 
 `test/package` は空のホームと読み取り専用のインストール先で、リンク経由の起動、
 初回ダウンロード、プロビジョニング、コマンド実行、停止と再起動を確認する。
-GitHub Actions ではすべての PR と main への push で、Ubuntu 26.04 arm64 上の
-ソース版 CLI を使ってゲストをテストする。macOS の配布手順に関わる変更を含む PR と
-手動実行では、配布物の CLI でもコンソール、ディスク、共有、通信、管理コマンドを
-検証する。生成した Formula の URL だけをローカルのアーカイブに差し替え、一時 tap で
+
+## push 前の確認
+
+Mac ではリポジトリのルートで `./script/test-macos` を実行する。初回と VM 本体や
+依存関係を変更した後は、先に `./script/setup` でビルドする。
+`doctor` とイメージ準備のテストに続いて、一時 VM を起動・再起動し、`ps` と
+アクティビティモニタの表示名、表示の無効化を確認する。GUI セッションがない場合と
+CI では Launch Services の確認を省略する。
+
+GitHub Actions の自動テストは、すべての PR と `main` への push で Ubuntu 26.04 arm64 上の
+ソース版 CLI を使って実行する。`macOS arm64 package` は手動実行専用で、配布物の
+CLI でコンソール、ディスク、共有、通信、管理コマンドを検証する。
+生成した Formula の URL だけをローカルのアーカイブに差し替え、一時 tap で
 `brew install` と `brew test` に通した後、元の `build/dist` を成果物として保存する。
 このワークフローはリリースやタップへの公開を行わない。
 

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Quick local check of the source checkout after script/setup.
+set -eu
+cd "$(dirname "$0")/.."
+[ "$(uname -s)" = Darwin ] || { echo "Run on macOS" >&2; exit 1; }
+unset UNSPIN_CLI UNSPIN_VM
+
+./exe/unspin doctor
+ruby test/prepare.rb
+test/activity-monitor

@@ -501,6 +501,15 @@ in a project with a trusted Unfile.
 
 ## Development
 
+On macOS, run `./script/test-macos` before pushing. It uses the existing
+source build, runs `doctor` and the image preparation tests, then boots
+and restarts a temporary VM to check process names and opt-out. Run
+`./script/setup` first after changes to the VM or its dependencies.
+The Activity Monitor checks need a local GUI session.
+
+Pull requests and pushes to `main` run the guest suite on Linux arm64.
+The macOS packaging workflow runs only on manual request.
+
 Run `ruby test/boot_log.rb` to check terminal rendering and
 `ruby test/prepare.rb` to check shared kernel preparation. After setup, run
 `./test/lifecycle` with Ruby 4.0 for the test driver. It boots real guests
