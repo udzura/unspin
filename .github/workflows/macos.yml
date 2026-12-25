@@ -10,10 +10,15 @@ on:
       - 'script/setup'
       - 'script/build-network'
       - 'script/build-agent'
+      - 'bin/unspin-vm.rb'
+      - 'native/activity_monitor.c'
+      - 'lib/unspin/vm.rb'
+      - 'lib/unspin/server.rb'
       - 'lib/unspin/agent.rb'
       - 'lib/unspin/skill.rb'
       - 'skills/unspin/**'
       - 'test/install-skill'
+      - 'test/activity-monitor'
       - 'test/package'
   workflow_dispatch:
 

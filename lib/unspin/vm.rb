@@ -28,6 +28,17 @@ module Unspin
     WASM = File.join(Images::DIRECTORY, "unkernel.wasm")
     ALPINE = File.join(Images::DIRECTORY, "alpine.erofs")
 
+    def self.host_command(kernel, instance)
+      command = [BINARY]
+      if RUBY_PLATFORM.include?("darwin") && ENV["UNSPIN_ACTIVITY_MONITOR_NAMES"] != "0"
+        # A separate argument makes the label visible in ps while preserving
+        # argv[0] for tools that use pgrep -x unspin-vm.
+        project = File.basename(Dir.pwd).scrub.gsub(/[[:cntrl:]]/, "?")
+        command << "[#{project}.#{instance}]"
+      end
+      command << kernel << ALPINE
+    end
+
     # Spinel reads these before the compiled Ruby entry point runs.
     def self.environment(gc_full_interval: Config::DEFAULT_GC_FULL_INTERVAL)
       {

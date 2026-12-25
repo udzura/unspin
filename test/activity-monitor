@@ -1,0 +1,46 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "integration"
+
+# Headless runners can still check argv and PID lookup.
+GUI_SESSION = Open3.capture2("lsappinfo", "front").first.include?("ASN:")
+warn "No GUI session, skipping Launch Services checks" unless GUI_SESSION
+
+def check_name(instance, enabled:)
+  # Match only the VM owned by this test's server, as in benchmark/alpine.rb.
+  lock = ".unspin/vms/#{instance}/lock"
+  owner = Open3.capture2("lsof", "-t", "--", lock).first.strip
+  raise "ambiguous server PID" unless owner.match?(/\A\d+\z/)
+  pid = Open3.capture2("pgrep", "-P", owner, "-x", "unspin-vm").first.strip
+  raise "ambiguous VM PID" unless pid.match?(/\A\d+\z/)
+
+  label = "unspin-vm [#{File.basename(Dir.pwd)}.#{instance}]"
+  command, status = Open3.capture2("ps", "-ww", "-o", "args=", "-p", pid)
+  raise "unexpected command: #{command}" unless status.success? && command.include?(label) == enabled
+
+  return unless GUI_SESSION
+  info = Open3.capture2("lsappinfo", "info", "-only", "name", "-only", "applicationtype", pid).first
+  if enabled
+    raise "unexpected display name: #{info}" unless info.include?(label)
+    raise "unexpected Dock icon: #{info}" unless info.include?('type="UIElement"')
+  else
+    raise "registered despite opt-out: #{info}" unless info.empty?
+  end
+end
+
+in_project do
+  File.write("Unfile", 'Unspin.configure { |c| c.vm.name = "guest"; c.vm.persistent = false }')
+  ENV.delete("UNSPIN_ACTIVITY_MONITOR_NAMES")
+  begin
+    run "up", "--quiet", "--name", "web"
+    check_name("web", enabled: true)
+    raise "hostname changed" unless run("exec", "--target", "web", "hostname") == "guest\n"
+    ENV["UNSPIN_ACTIVITY_MONITOR_NAMES"] = "0"
+    run "restart", "--quiet", "--target", "web"
+    check_name("web", enabled: false)
+  ensure
+    run "halt", "--target", "web"
+  end
+end
+puts "Activity Monitor display name, ps, PID lookup and opt-out OK"
