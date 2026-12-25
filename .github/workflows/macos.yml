@@ -9,6 +9,8 @@ on:
       - 'script/package-macos'
       - 'script/setup'
       - 'script/build-network'
+      - 'script/build-agent'
+      - 'lib/unspin/agent.rb'
       - 'lib/unspin/skill.rb'
       - 'skills/unspin/**'
       - 'test/install-skill'
@@ -30,7 +32,7 @@ jobs:
         with:
           ruby-version: '4.0'
       - name: Install native dependencies
-        run: brew install libffi openssl@3 libslirp pkgconf
+        run: brew install libffi openssl@3 libslirp pkgconf zig
       - name: Build release archive and formula
         run: script/package-macos
       - name: Verify the relocated package

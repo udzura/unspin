@@ -10,6 +10,8 @@ fi
 export SPINEL_WORKERS="${SPINEL_WORKERS:-2}"
 spin vendor
 mkdir -p build
+echo "Building the Linux guest agent."
+./script/build-agent
 if pkg-config --exists 'slirp >= 4.9' 2>/dev/null; then
   ./script/build-network
 else

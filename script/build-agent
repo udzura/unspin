@@ -1,0 +1,30 @@
+#!/bin/sh
+# Build the Linux guest artifact separately from the native VM and helpers.
+set -eu
+cd "$(dirname "$0")/.."
+checkout() {
+  dir=$1
+  url=$2
+  rev=$3
+  if [ ! -d "$dir/.git" ]; then git init -q "$dir"; fi
+  if ! git -C "$dir" cat-file -e "$rev^{commit}" 2>/dev/null; then
+    git -C "$dir" fetch --depth=1 "$url" "$rev"
+  fi
+  git -C "$dir" checkout -q --detach "$rev"
+  git -C "$dir" diff --quiet HEAD -- || { echo "Modified build source at $dir" >&2; exit 1; }
+}
+
+src="$PWD/build/unspin-images"
+checkout "$src" https://github.com/udzura/unspin-images.git "$(cat packaging/unspin-images-revision)"
+rev=$(cat packaging/spinel-revision)
+if [ -z "${SPINEL_DIR:-}" ]; then
+  SPINEL_DIR="$PWD/build/agent-spinel"
+  checkout "$SPINEL_DIR" https://github.com/matz/spinel.git "$rev"
+fi
+SPINEL_DIR=$(cd "$SPINEL_DIR" && pwd)
+[ "$(git -C "$SPINEL_DIR" rev-parse HEAD)" = "$rev" ] || { echo "Expected Spinel $rev" >&2; exit 1; }
+export SPINEL_DIR
+export SPINEL_BIN="$(command -v spinel)"
+"$src/script/build-guest" unspin-agent
+mkdir -p build/guest
+cp "$src/build/unspin-agent" build/guest/unspin-agent

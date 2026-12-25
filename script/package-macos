@@ -25,7 +25,7 @@ mkdir -p "$stage/tools"
 ln -s "$src/fluxpinel/build/fluxpinel" "$stage/tools/fluxpinel"
 export PATH="$stage/tools:$src/bin:$PATH"
 pkg-config --exists 'slirp >= 4.9' || { echo 'Install libslirp >= 4.9 and pkgconf' >&2; exit 1; }
-./script/setup
+SPINEL_DIR="$src" ./script/setup
 ruby test/prepare.rb
 version=$(spin tree --json | ruby -rjson -e 'puts JSON.parse(STDIN.read).fetch("version")')
 check_version() {
@@ -58,6 +58,9 @@ make -C "$src/fluxpinel" -f Makefile -f "$PWD/packaging/unspin.mk" -j"$jobs" \
   BUILD=build/unspin EMBED=1 EMBED_EXTRA="app=$app" IRB_LIBS_DIR="$stage/no-irb" build/unspin/fluxpinel
 cp "$src/fluxpinel/build/unspin/fluxpinel" "$out/bin/unspin"
 cp build/bin/unspin-vm "vendor/packages/$pkg/build/kwnet" "$out/libexec/bin/"
+mkdir -p "$out/libexec/guest"
+cp build/guest/unspin-agent "$out/libexec/guest/"
+cp packaging/unspin-images-revision "$out/licenses/"
 cp README.md LICENSE "$out/"
 cp LICENSE "$out/licenses/unspin"
 cp vendor/packages/wardite-1.5.0/LICENSE "$out/licenses/wardite"
