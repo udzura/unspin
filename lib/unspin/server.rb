@@ -262,6 +262,23 @@ module Unspin
       @console = @login = nil
     end
 
+    def execute_job(request, vm)
+      action = request.fetch("command")
+      return provision(request.fetch("scripts"), vm) if action == "provision"
+
+      command = if action == "stats" || action == "ports"
+        @agent.sample(vm, action)
+      else
+        vm.exec(*request.fetch("argv"), user: request.fetch("user", ""),
+                stdin: request.fetch("stdin", "").unpack1("m0"))
+      end
+      if action == "ports" && command.success?
+        report = Ports.report(@instance.name, @config.fetch("ports"), command.stdout)
+        return result(0, JSON.generate(report))
+      end
+      result(command.exitstatus || 128 + command.termsig, command.stdout, command.stderr)
+    end
+
     # A long kwtty program must not block the control socket or serial
     # terminal. Only the event loop changes VM state and takes snapshots.
     def run_job(socket, message)
@@ -269,17 +286,7 @@ module Unspin
       raise "too many active commands" if @jobs.size >= 64
       @jobs << Thread.new(socket, message, @vm) do |client, request, vm|
         begin
-          response = if request["command"] == "provision"
-            provision(request.fetch("scripts"), vm)
-          else
-            command = if request["command"] == "stats"
-              @agent.sample(vm)
-            else
-              vm.exec(*request.fetch("argv"), user: request.fetch("user", ""),
-                      stdin: request.fetch("stdin", "").unpack1("m0"))
-            end
-            result(command.exitstatus || 128 + command.termsig, command.stdout, command.stderr)
-          end
+          response = execute_job(request, vm)
         rescue StandardError => error
           response = result(1, "", "#{error.message}\n")
         end
@@ -298,7 +305,7 @@ module Unspin
       case message.fetch("command")
       when "status"
         respond(socket, result(0, status))
-      when "exec", "provision", "stats"
+      when "exec", "provision", "stats", "ports"
         run_job(socket, message)
         socket = nil
       when "snapshot"

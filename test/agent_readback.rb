@@ -37,7 +37,7 @@ Dir.mktmpdir("unspin-readback") do |root|
   reject = lambda do |message, expected|
     commands.clear
     begin
-      agent.sample(guest)
+      agent.sample(guest, "stats")
       raise "accepted damaged upload"
     rescue RuntimeError => e
       raise unless e.message == message
@@ -57,7 +57,7 @@ Dir.mktmpdir("unspin-readback") do |root|
 
   response = "#{path}\n".b + bytes
   commands.clear
-  2.times { agent.sample(guest) }
+  2.times { agent.sample(guest, "stats") }
   raise commands.inspect unless commands == ["/bin/sh", "chmod", path, path]
 end
 puts "Agent readback, cleanup and retry OK"

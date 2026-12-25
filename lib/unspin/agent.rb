@@ -19,9 +19,9 @@ module Unspin
       @lock = Mutex.new
     end
 
-    def sample(vm)
+    def sample(vm, command)
       path = @lock.synchronize { @path ||= install(vm) }
-      result = vm.exec(path, "stats", user: "user")
+      result = vm.exec(path, command, user: "user")
       # Recover on the next request if the guest has cleaned /tmp.
       @lock.synchronize { @path = nil if @path == path } unless result.success?
       result

@@ -5,9 +5,9 @@ require "json"
 require "socket"
 require_relative "integration"
 
-def sample
+def sample(command = "stats")
   UNIXSocket.open(".unspin/control.sock") do |socket|
-    socket.puts JSON.generate("command" => "stats")
+    socket.puts JSON.generate("command" => command)
     reply = JSON.parse(socket.gets)
     raise reply.fetch("stderr").unpack1("m0") unless reply.fetch("code").zero?
     JSON.parse(reply.fetch("stdout").unpack1("m0"))
@@ -22,7 +22,9 @@ in_project do
   run "init"
   run "up", "--quiet"
   raise "eager upload" unless agents.empty?
-  samples = 2.times.map { Thread.new { sample } }.map(&:value)
+  samples = %w[stats stats ports].map { |cmd| Thread.new { sample(cmd) } }.map(&:value)
+  ports = samples.pop
+  raise ports.inspect unless ports == {"name" => "default", "ports" => []}
   samples.each do |row|
     raise row.inspect unless row.fetch("version") == 1 && row.fetch("processes").positive?
   end

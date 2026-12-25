@@ -11,6 +11,7 @@ test/share
 test/copy
 test/forward
 test/auto-ports
+ruby test/ports.rb
 test/management
 test/instances
 if [ "$(uname -s)" = Darwin ]; then test/activity-monitor; fi
