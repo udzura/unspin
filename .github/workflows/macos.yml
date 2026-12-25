@@ -1,20 +1,5 @@
 name: macOS arm64 package
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/macos.yml'
-      - 'spin.toml'
-      - 'spin.lock'
-      - 'packaging/**'
-      - 'script/package-macos'
-      - 'script/setup'
-      - 'script/build-network'
-      - 'script/build-agent'
-      - 'lib/unspin/agent.rb'
-      - 'lib/unspin/skill.rb'
-      - 'skills/unspin/**'
-      - 'test/install-skill'
-      - 'test/package'
   workflow_dispatch:
 
 permissions:

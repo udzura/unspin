@@ -1,0 +1,47 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "integration"
+
+# CI and headless hosts can still check argv and PID lookup.
+CHECK_LAUNCH_SERVICES = !ENV["CI"] && Open3.capture2("lsappinfo", "front").first.include?("ASN:")
+warn "Skipping Launch Services checks (CI or no GUI session)" unless CHECK_LAUNCH_SERVICES
+
+def check_name(instance, enabled:)
+  # Match only the VM owned by this test's server, as in benchmark/alpine.rb.
+  lock = ".unspin/vms/#{instance}/lock"
+  owner = Open3.capture2("lsof", "-t", "--", lock).first.strip
+  raise "ambiguous server PID" unless owner.match?(/\A\d+\z/)
+  pid = Open3.capture2("pgrep", "-P", owner, "-x", "unspin-vm").first.strip
+  raise "ambiguous VM PID" unless pid.match?(/\A\d+\z/)
+
+  label = "unspin-vm [#{File.basename(Dir.pwd)}.#{instance}]"
+  command, status = Open3.capture2("ps", "-ww", "-o", "args=", "-p", pid)
+  raise "unexpected command: #{command}" unless status.success? && command.include?(label) == enabled
+
+  return unless CHECK_LAUNCH_SERVICES
+  info = Open3.capture2("lsappinfo", "info", "-only", "name", "-only", "applicationtype", pid).first
+  if enabled
+    raise "unexpected display name: #{info}" unless info.include?(label)
+    raise "unexpected application type: #{info}" unless info.match?(/(?:\btype|"ApplicationType")="UIElement"/)
+  else
+    raise "registered despite opt-out: #{info}" unless info.empty?
+  end
+end
+
+in_project do
+  File.write("Unfile", 'Unspin.configure { |c| c.vm.name = "guest"; c.vm.persistent = false }')
+  ENV.delete("UNSPIN_ACTIVITY_MONITOR_NAMES")
+  begin
+    run "up", "--quiet", "--name", "web"
+    check_name("web", enabled: true)
+    raise "hostname changed" unless run("exec", "--target", "web", "hostname") == "guest\n"
+    ENV["UNSPIN_ACTIVITY_MONITOR_NAMES"] = "0"
+    run "restart", "--quiet", "--target", "web"
+    check_name("web", enabled: false)
+  ensure
+    run "halt", "--target", "web"
+  end
+end
+puts "VM process label, PID lookup, guest hostname and opt-out OK"
+puts "Activity Monitor display name and application type OK" if CHECK_LAUNCH_SERVICES

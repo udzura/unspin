@@ -14,6 +14,7 @@ test/auto-ports
 ruby test/ports.rb
 test/management
 test/instances
+if [ "$(uname -s)" = Darwin ]; then test/activity-monitor; fi
 test/diagnostics
 test/exec
 ruby test/agent_readback.rb
