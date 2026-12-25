@@ -15,6 +15,7 @@ test/management
 test/instances
 test/diagnostics
 test/exec
+ruby test/agent_readback.rb
 test/agent
 ruby test/stats.rb
 test/stats
