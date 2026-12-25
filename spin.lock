@@ -3,11 +3,11 @@
 [lock.wardite]
 version = "1.5.0"
 git = "https://github.com/udzura/wardite.git"
-ref = "0bc2e4a44ff7dc3c1559ef7f0e1a96d50ecc5964"
-requested = "v1.5.0"
+ref = "efbde27d2a351e0034b03c4da12ecda005094fe4"
+requested = "main"
 
 [lock.wardite-unkernel]
 version = "0.4.1"
 git = "https://github.com/udzura/wardite-unkernel.git"
-ref = "84f3ded4677d899ee36a6d63a9a1ffceb552c265"
-requested = "v0.4.1"
+ref = "d38c46de0a0d7480b59308880798cc28790c25db"
+requested = "main"

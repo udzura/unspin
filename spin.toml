@@ -4,5 +4,5 @@ version = "0.3.0"
 sources = ["native/activity_monitor.c"]
 
 [dependencies]
-wardite = { git = "https://github.com/udzura/wardite.git", ref = "v1.5.0" }
-wardite-unkernel = { git = "https://github.com/udzura/wardite-unkernel.git", ref = "v0.4.1" }
+wardite = { git = "https://github.com/udzura/wardite.git", ref = "main" }
+wardite-unkernel = { git = "https://github.com/udzura/wardite-unkernel.git", ref = "main" }
