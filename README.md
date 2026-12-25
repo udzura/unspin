@@ -174,6 +174,14 @@ unspin destroy --target queue --force
   `.unspin/vms/NAME/`. The default instance still uses `.unspin/` directly.
   Read-only shares can expose the same host files to several guests.
 
+On macOS, Activity Monitor and `ps` show the project directory name and
+instance name, for example `unspin-vm [myapp.foobar]`. The guest hostname
+is unchanged. Activity Monitor uses a private Launch Services API. If it
+is unavailable, the VM still starts and `ps` still shows the label.
+Set `UNSPIN_ACTIVITY_MONITOR_NAMES=0` at startup to disable both labels
+and skip registration. For a running VM, use
+`UNSPIN_ACTIVITY_MONITOR_NAMES=0 unspin restart --target foobar`.
+
 ## Inspect guest resources
 
 ```sh
