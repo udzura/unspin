@@ -29,6 +29,7 @@ module Unspin
         logs [--host]   Print the last boot log or the host diagnostics
         doctor          Check the installation and cached images offline
         status          Show the state of one instance
+        ports [--json]  Show TCP forwards and guest IPv4 listeners
         stats [--json] [--watch]  Show guest resource usage once or every second
         console         Enter the guest shell (exit logs out, Ctrl+] detaches)
         cp SRC DST      Copy one file (prefix the guest path with :/)
@@ -50,6 +51,7 @@ module Unspin
         raise ArgumentError, "usage: unspin ps [--json]" unless args.empty? || args == ["--json"]
         return list_instances(args.first == "--json")
       end
+      return ports(args) if command == "ports"
       return stats(args) if command == "stats"
       quiet = %w[up restart].include?(command) && args.first == "--quiet"
       force = command == "destroy" && args.first == "--force"
@@ -104,7 +106,7 @@ module Unspin
 
     private
 
-    TARGETS = %w[status stats logs restart halt stop destroy exec sudo cp console provision snapshot restore].freeze
+    TARGETS = %w[status stats ports logs restart halt stop destroy exec sudo cp console provision snapshot restore].freeze
 
     # Leave guest arguments untouched, even if they look like unspin flags.
     def select_instance(command, args)
@@ -166,15 +168,42 @@ module Unspin
       0
     end
 
+    def ports(args)
+      unless args.empty? || args == ["--json"]
+        raise ArgumentError, "usage: unspin ports [--target NAME] [--json]"
+      end
+
+      output = agent_output("ports")
+      if args.first == "--json"
+        puts output
+      else
+        rows = JSON.parse(output).fetch("ports")
+        if rows.empty?
+          puts "No IPv4 TCP forwards or listeners for #{@instance.name}."
+          return 0
+        end
+        table = [%w[HOST GUEST STATE]]
+        rows.each do |row|
+          host = row["host_port"] ? "#{row.fetch('host_address')}:#{row['host_port']}" : "-"
+          port = row.fetch("guest_port")
+          addresses = row.fetch("listen_addresses")
+          guest = addresses.empty? ? port.to_s : addresses.map { |ip| "#{ip}:#{port}" }.join(", ")
+          state = row.fetch("state")
+          table << [host, guest, state == "listening" ? "LISTEN" : state.upcase.tr("_", " ")]
+        end
+        print_table(table)
+      end
+      0
+    end
+
     def stats(args)
       unless args.uniq == args && (args - %w[--json --watch]).empty?
         raise ArgumentError, "usage: unspin stats [--target NAME] [--json] [--watch]"
       end
-      require "stringio"
       require_relative "stats"
       watch = args.include?("--watch")
       json = args.include?("--json")
-      previous = guest_sample
+      previous = Stats.parse(agent_output("stats"))
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       redraw = false
       loop do
@@ -182,7 +211,7 @@ module Unspin
         delay = started + 1.0 - Process.clock_gettime(Process::CLOCK_MONOTONIC)
         sleep delay if delay.positive?
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        current = guest_sample
+        current = Stats.parse(agent_output("stats"))
         report = Stats.new(@instance.name, previous, current).report
         begin
           if json
@@ -203,13 +232,14 @@ module Unspin
       0
     end
 
-    def guest_sample
+    def agent_output(command)
+      require "stringio"
       socket = @instance.connect if @instance.directory?
       raise "instance #{@instance.name} is stopped" unless socket
       output = StringIO.new
-      code = request(socket, "stats", {}, output: output)
-      raise "cannot sample #{@instance.name}" unless code.zero?
-      Stats.parse(output.string)
+      code = request(socket, command, {}, output: output)
+      raise "cannot read #{command} for #{@instance.name}" unless code.zero?
+      output.string
     ensure
       socket&.close
     end

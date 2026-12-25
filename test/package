@@ -45,6 +45,7 @@ unspin validate
 unspin up --quiet
 test "$(unspin exec hostname)" = alpine-demo
 unspin stats --json | grep -q '"interfaces":0'
+unspin ports --json | grep -Fq '"ports":[]'
 unspin halt
 unspin prepare
 printf '%s\n' 'Unspin.configure { |c| c.vm.network = true }' > Unfile

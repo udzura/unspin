@@ -1,0 +1,75 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+require "socket"
+require "timeout"
+require_relative "integration"
+
+def ports_for(name)
+  JSON.parse(run("ports", "--json", "--target", name)).fetch("ports")
+end
+
+in_project do
+  run "ports", "--bad", success: false
+  run "ports", "--json", "--json", success: false
+  raise unless run("ports", "--target", "web", success: false).include?("stopped")
+  raise "created state" if File.exist?(".unspin")
+
+  fixed = TCPServer.open("127.0.0.1", 0) { |s| s.local_address.ip_port }
+  File.write("Unfile", <<~RUBY)
+    Unspin.configure do |config|
+      config.vm.template :web do |vm|
+        vm.forward guest: 3000, host: #{fixed}
+        vm.forward guest: 3001, host: :auto
+        vm.forward guest: 3002, host: :auto
+        vm.forward guest: 3003, host: :auto
+      end
+    end
+  RUBY
+  run "up", "--quiet"
+  raise unless run("ports").include?("No IPv4 TCP")
+  raise unless ports_for("default").empty?
+  run "halt"
+  begin
+    run "up", "--template", "web", "--name", "web", "--quiet"
+    File.write("Unfile", 'raise "ports must not evaluate this file"')
+    bindings = JSON.parse(run("ps", "--json")).find { |vm| vm["name"] == "web" }.fetch("ports")
+    raise bindings.inspect unless bindings.size == 4 && bindings.first == [fixed, 3000]
+    initial = ports_for("web")
+    raise initial.inspect unless initial.map { |r| r.values_at("host_port", "guest_port") } == bindings
+    raise initial.inspect unless initial.all? { |r| r["state"] == "not_listening" }
+
+    run "exec", "--target", "web", "--", "sh", "-ec", <<~'SH'
+      nc -lk -p 3000 -e /bin/cat </dev/null >/dev/null 2>&1 &
+      nc -lk -s 127.0.0.1 -p 3001 -e /bin/cat </dev/null >/dev/null 2>&1 &
+      nc -lk -s 10.0.2.15 -p 3002 -e /bin/cat </dev/null >/dev/null 2>&1 &
+      nc -lk -p 9000 -e /bin/cat </dev/null >/dev/null 2>&1 &
+    SH
+    rows = nil
+    Timeout.timeout(20) do
+      loop do
+        rows = ports_for("web")
+        break if rows.count { |r| !r["listen_addresses"].empty? } == 4
+        sleep 0.1
+      end
+    end
+    raise rows.inspect unless rows.map { |r| r.values_at("guest_port", "listen_addresses", "state") } == [
+      [3000, ["0.0.0.0"], "listening"], [3001, ["127.0.0.1"], "loopback_only"],
+      [3002, ["10.0.2.15"], "listening"], [3003, [], "not_listening"],
+      [9000, ["0.0.0.0"], "listening"]
+    ]
+    raise unless rows.last["host_port"].nil? && rows.last["host_address"].nil?
+    table, error, status = Open3.capture3({"UNSPIN_VM" => "web"}, CLI, "ports")
+    raise error unless status.success?
+    raise table unless table.match?(/^HOST\s+GUEST\s+STATE/) &&
+      table.match?(/^127\.0\.0\.1:#{fixed}\s+0\.0\.0\.0:3000\s+LISTEN$/) &&
+      table.match?(/127\.0\.0\.1:3001\s+LOOPBACK ONLY$/) &&
+      table.match?(/\s3003\s+NOT LISTENING$/) && table.match?(/^-\s+0\.0\.0\.0:9000\s+LISTEN$/)
+    puts table
+  ensure
+    run "halt", "--target", "web"
+  end
+  raise unless run("ports", "--target", "web", "--json", success: false).include?("stopped")
+end
+puts "Live TCP forwards and guest listeners OK"
