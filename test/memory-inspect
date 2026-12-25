@@ -2,11 +2,13 @@
 # frozen_string_literal: true
 
 require "json"
+require "timeout"
 require_relative "integration"
 
 in_project do
   run "memory-inspect", "--bad", success: false
   run "memory-inspect", "--json", "--json", success: false
+  run "memory-inspect", "--watch", "--watch", success: false
   raise unless run("memory-inspect", "--target", "web", "--json", success: false).include?("stopped")
   raise "memory-inspect created project state" if File.exist?(".unspin")
 
@@ -27,6 +29,39 @@ in_project do
       data.fetch("kwwasi").nil?
     out, err, status = Open3.capture3({"UNSPIN_VM" => "web"}, CLI, "memory-inspect", "--json")
     raise err unless status.success? && JSON.parse(out).fetch("name") == "web"
+
+    Open3.popen3({"UNSPIN_VM" => "other"}, CLI, "memory-inspect", "--watch", "--target", "web", "--json") do |_, stream, errors, waiter|
+      begin
+        Timeout.timeout(30) do
+          2.times do
+            sample = JSON.parse(stream.readline)
+            raise sample.inspect unless sample.fetch("name") == "web" &&
+              sample.dig("kernel", "wmir_mapped_bytes") == kernel.fetch("wmir_mapped_bytes")
+          end
+        end
+      ensure
+        Process.kill("INT", waiter.pid) if waiter.alive?
+      end
+      raise errors.read unless waiter.value.exitstatus == 130
+    end
+
+    Open3.popen3(CLI, "memory-inspect", "--target", "web", "--watch") do |_, stream, errors, waiter|
+      begin
+        Timeout.timeout(30) do
+          # Lazy preparation can change counters between these samples.
+          2.times do
+            frame = Array.new(table.lines.size) { stream.readline }.join
+            raise frame unless frame.start_with?("VM web") && frame.include?("WMIR mapping") &&
+              frame.match?(/Linear memory\s+128\.0MiB/) && !frame.include?("\e")
+          end
+          stream.close
+          raise errors.read unless waiter.value.success?
+        end
+      ensure
+        Process.kill("INT", waiter.pid) if waiter.alive?
+      end
+    end
+    raise "watch stopped the VM" unless run("status", "--target", "web").include?("running")
     run "exec", "--target", "web", "--", "sh", "-ec", 'set -- /tmp/unspin-agent.*; test ! -e "$1"'
   ensure
     run "halt", "--target", "web"

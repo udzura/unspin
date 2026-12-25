@@ -215,11 +215,18 @@ Combine `--watch --json` for one flushed JSON object per line (NDJSON).
 ```sh
 unspin memory-inspect
 unspin memory-inspect --target web --json
+unspin memory-inspect --watch
+unspin memory-inspect --target web --watch --json
 ```
 
 This command asks a running VM for one sample over its control socket.
 It reads no Unfile, uploads no agent and runs no guest command. Use
 `unspin stats` for the guest's own Linux memory usage.
+
+`--watch` prints the first sample immediately, then refreshes about once
+per second. A terminal with room for the whole table redraws in place.
+Pipes receive complete tables, or one flushed JSON object per line with
+`--watch --json`. Ctrl+C stops the client and leaves the VM running.
 
 JSON includes the instance `name` and the four sections returned by
 [`Session#memory_stats`](https://github.com/udzura/wardite-unkernel/blob/d38c46de0a0d7480b59308880798cc28790c25db/README.md#inspect-vm-memory).
