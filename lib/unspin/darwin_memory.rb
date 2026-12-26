@@ -10,13 +10,14 @@ module Unspin
     extern "int proc_pidpath(int, void*, unsigned int)"
     extern "int proc_pid_rusage(int, int, void*)"
 
-    def self.sample(binary)
+    def self.sample(binary, vm_pid: nil)
       children = "\0".b * 256
       count = proc_listchildpids(Process.pid, children, children.bytesize)
       return unless count.positive? && count * 4 < children.bytesize
 
       path = "\0".b * 4096 # PROC_PIDPATHINFO_MAXSIZE
       matches = children.unpack("i*").take(count).select do |pid|
+        next false if vm_pid && pid != vm_pid
         length = proc_pidpath(pid, path, path.bytesize)
         length.positive? && File.identical?(path.byteslice(0, length), binary)
       end

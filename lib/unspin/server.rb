@@ -112,6 +112,8 @@ module Unspin
           @vm = Wardite::Unkernel.boot(
             host_command: VM.host_command(kernel, @instance.name),
             kwemu_jit: @config.fetch("kwemu_jit"),
+            wasi: @config.fetch("wasi"),
+            wasi_command: @config["wasi"] ? [VM::BINARY, "--wasi-worker"] : nil,
             idle_gc: @config.fetch("idle_gc"),
             data: disk, restore: restore,
             share: @config["share"], share_target: @config["share_target"],
@@ -126,6 +128,9 @@ module Unspin
         reader.value
         finished.close
       end
+      # Workers run the same executable. Identify the VM before provisioners
+      # or clients can start a WASI command and keep checking its identity.
+      @vm_pid = HostMemory.sample(VM::BINARY)&.fetch(:pid) if @config["wasi"]
       if restore
         state = Wardite::Unkernel::Snapshot.new(restore)
         @pending = state.metadata.fetch("console").unpack1("m0")
@@ -271,7 +276,7 @@ module Unspin
       if action == "memory-inspect"
         # Read the host counters before starting the short-lived guest command.
         report = vm.memory_stats
-        report.fetch(:host)[:process] = HostMemory.sample(VM::BINARY)
+        report.fetch(:host)[:process] = HostMemory.sample(VM::BINARY, vm_pid: @vm_pid)
         report[:guest] = ProcMemory.guest(vm)
         return result(0, JSON.generate({name: @instance.name}.merge(report)))
       end

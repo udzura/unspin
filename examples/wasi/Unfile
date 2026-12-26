@@ -1,0 +1,4 @@
+Unspin.configure do |config|
+  config.vm.persistent = false
+  config.vm.wasi = true
+end

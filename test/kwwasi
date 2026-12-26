@@ -1,0 +1,55 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+require "timeout"
+require_relative "integration"
+
+def inspect_vm
+  JSON.parse(run("memory-inspect", "--json"))
+end
+
+in_project do
+  example = File.expand_path("../examples/wasi", __dir__)
+  File.write("Unfile", File.read("#{example}/Unfile"))
+  system(ENV.fetch("ZIG", "zig"), "cc", "-target", "wasm32-wasi", "-mcpu=generic", "-O2", "-s",
+         "#{example}/read-line.c", "-o", "read-line.wasm", exception: true)
+  run "up", "--quiet"
+  initial = inspect_vm
+  pid = initial.fetch("host").fetch("process").fetch("pid")
+  wasi = initial.fetch("kwwasi")
+  raise wasi.inspect unless wasi.fetch("cache").nil? && wasi.dig("workers", "active").zero?
+  run "cp", "read-line.wasm", ":/tmp/read-line.wasm"
+  run "exec", "chmod", "+x", "/tmp/read-line.wasm"
+  release = run("exec", "cat", "/etc/alpine-release")
+  raise "wrong file" unless run("exec", "/tmp/read-line.wasm", "/etc/alpine-release") == release
+  sample = inspect_vm.dig("kwwasi", "workers", "last_exit")
+  raise sample.inspect unless sample.fetch("mir_bytecode_bytes").positive? && !sample.fetch("mir_cache_hit")
+
+  # Block in the guest until we have sampled both processes.
+  run "exec", "mkfifo", "/tmp/input"
+  Open3.popen2e(CLI, "exec", "/tmp/read-line.wasm", "/tmp/input") do |_, output, child|
+    begin
+      Timeout.timeout(30) do
+        loop do
+          stats = inspect_vm
+          raise "VM process changed" unless stats.dig("host", "process", "pid") == pid
+          break if stats.dig("kwwasi", "workers", "at_load").size == 1
+          raise output.read unless child.alive?
+          sleep 0.1
+        end
+        run "exec", "sh", "-ec", "echo ready >/tmp/input"
+        raise "WASI command failed" unless output.read == "ready\n" && child.value.success?
+      end
+    ensure
+      Process.kill("TERM", child.pid) if child.alive?
+    end
+  end
+
+  run "snapshot", "wasi"
+  File.write("Unfile", 'raise "restore must use the snapshot"')
+  run "restore", "wasi"
+  raise "stale worker" unless inspect_vm.fetch("kwwasi").fetch("workers").fetch("last_exit").nil?
+  raise "WASI after restore" unless run("exec", "/tmp/read-line.wasm", "/etc/alpine-release") == release
+end
+puts "WASI guest files, worker memory and restore OK"

@@ -21,6 +21,8 @@ Dir.mktmpdir do |root|
   raise "wrong VM or units" unless read.call == expected
   add.call(23, Process.pid)
   raise "ambiguous VM" unless read.call.nil?
+  raise "worker hid VM" unless Unspin::HostMemory.linux(binary, root, vm_pid: 22) == expected
+  raise "wrong parent" if Unspin::HostMemory.linux(binary, root, vm_pid: 21)
 
   FileUtils.mkdir_p("#{root}/self/task/1")
   FileUtils.mkdir_p("#{root}/self/task/2")

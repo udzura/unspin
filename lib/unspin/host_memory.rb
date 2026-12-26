@@ -6,19 +6,19 @@ module Unspin
   # Each instance has its own controller. Only measure a unique, direct
   # child running the VM executable. Never select a PID by its name alone.
   module HostMemory
-    def self.sample(binary)
+    def self.sample(binary, vm_pid: nil)
       case RUBY_PLATFORM
       when /darwin/
         require_relative "darwin_memory"
-        DarwinMemory.sample(binary)
+        DarwinMemory.sample(binary, vm_pid: vm_pid)
       when /linux/
-        linux(binary)
+        linux(binary, vm_pid: vm_pid)
       end
     rescue SystemCallError, IOError, LoadError
       nil
     end
 
-    def self.linux(binary, root = "/proc")
+    def self.linux(binary, root = "/proc", vm_pid: nil)
       children = Dir.glob("#{root}/self/task/*/children")
       pids = if children.empty?
         # Kernels built without CONFIG_PROC_CHILDREN omit the children files.
@@ -31,6 +31,7 @@ module Unspin
         end.uniq
       end
       matches = pids.select do |pid|
+        next false if vm_pid && pid.to_i != vm_pid
         File.identical?("#{root}/#{pid}/exe", binary) &&
           File.read("#{root}/#{pid}/status")[/^PPid:\s+(\d+)$/, 1] == Process.pid.to_s
       end
