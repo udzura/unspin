@@ -4,7 +4,7 @@ module Unspin
   module Snapshots
     DIRECTORY = File.join(STATE, "snapshots")
     NAME = /\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\z/
-    SETTINGS = %w[name image persistent network share share_target gc_full_interval idle_gc kwemu_jit].freeze
+    SETTINGS = %w[name image persistent network share share_target gc_full_interval idle_gc kwemu_jit wasi].freeze
 
     def self.validate(name)
       raise ArgumentError, "invalid snapshot name" unless name && NAME.match?(name)
@@ -86,7 +86,7 @@ module Unspin
       dir = path(name)
       state = open(dir)
       # Older snapshots ran with these features disabled.
-      saved = {"kwemu_jit" => false}.merge(state.metadata.fetch("settings"))
+      saved = {"kwemu_jit" => false, "wasi" => false}.merge(state.metadata.fetch("settings"))
       state.metadata.fetch("console").unpack1("m0")
       origin = state.metadata["origin"]
       if origin

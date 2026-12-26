@@ -68,6 +68,16 @@ AArch64 blocks into Wasm. The default is `false`. This is independent of
 Wardite's native JIT. Check `kwemu.enabled` and `kwemu.compiled` with
 `unspin memory-inspect --json`. Snapshots and forks retain the setting.
 
+## Run a trusted WASI command
+
+Only enable `config.vm.wasi = true` for trusted guests and modules.
+The default is `false`. Executable wasm32-wasi Preview 1 commands use
+host workers and the guest filesystem. Neither networking nor the kwemu
+JIT is required. Use `unspin cp` to copy the module, then `unspin exec`
+to set execute permission and run it. Check `kwwasi.workers.last_exit` in
+`unspin memory-inspect --json`. Restore keeps the setting and drops active
+worker connections.
+
 ## Test host files without giving the guest write access
 
 In a fresh project, put the input files in a dedicated `src/` directory

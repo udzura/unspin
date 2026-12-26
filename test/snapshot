@@ -48,6 +48,7 @@ in_project do
   legacy["metadata"]["settings"].delete("gc_full_interval")
   legacy["metadata"]["settings"].delete("idle_gc")
   legacy["metadata"]["settings"].delete("kwemu_jit")
+  legacy["metadata"]["settings"].delete("wasi")
   File.write(manifest, JSON.generate(legacy))
   File.write("Unfile", "Unspin.configure { |c| c.vm.persistent = false }")
   run "restore", "ready", success: false

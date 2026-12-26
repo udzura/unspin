@@ -105,6 +105,25 @@ kwemu が頻繁に実行する AArch64 命令列を Wasm に変換し、Wardite 
 
 テンプレートごとに指定でき、起動中の VM には `unspin restart` で反映する。スナップショットと fork にも設定が引き継がれる。`unspin memory-inspect --json` で `kwemu.enabled`、コンパイル成功回数 `kwemu.compiled`、生成コードの `kwemu.mir_bytecode_bytes` を確認できる。
 
+## kwwasi で WASI コマンドを実行する
+
+信頼できるゲストとコマンドに限り、`config.vm.wasi = true` で有効にする。既定は `false`。ゲストから実行した wasm32-wasi Preview 1 コマンドをホスト側で `unspin-vm --wasi-worker` が実行する。ファイル操作には vsock 経由でゲストの権限とファイルシステムを使う。ネットワークと kwemu JIT は不要。
+
+Zig を用意し、ソース版の `exe` に PATH を通した状態で、リポジトリ直下から [WASI の例](../examples/wasi/Unfile) を試す。ゲストの Alpine のバージョンが表示される。
+
+```sh
+cd examples/wasi
+zig cc -target wasm32-wasi -mcpu=generic -O2 -s read-line.c -o read-line.wasm
+unspin up
+unspin cp read-line.wasm :/tmp/read-line.wasm
+unspin exec -- chmod +x /tmp/read-line.wasm
+unspin exec -- /tmp/read-line.wasm /etc/alpine-release
+unspin memory-inspect --json
+unspin halt
+```
+
+実行後は `kwwasi.workers.last_exit` で終了直前の値を確認できる。設定変更は `unspin restart` で反映する。スナップショットと fork には有効・無効の設定が引き継がれる。実行中の WASI コマンドは復元後に再実行する。
+
 ## 全世代 GC の間隔を調整する
 
 ホスト側の Spinel は、既定で GC 16 回ごとに全世代を回収する。

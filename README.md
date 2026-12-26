@@ -250,7 +250,8 @@ By default, kwemu JIT and kwwasi are off. JSON reports
 `kwemu.enabled: false` and `kwwasi: null`. Inspection does not enable them.
 
 `host.process` measures the selected instance's `unspin-vm`. The controller
-matches its own child by executable. This excludes the controller itself,
+matches its own child by executable and, with WASI enabled, remembers the
+VM PID before starting provisioners. This excludes the controller itself,
 network helpers and WASI worker processes. A missing or ambiguous match
 gives `null` and leaves the runtime counters available.
 
@@ -447,6 +448,37 @@ The setting defaults to `false` per template. Apply edits with
 `unspin restart`. Snapshots and forks keep the setting. Check
 `kwemu.enabled`, `kwemu.compiled` and `kwemu.mir_bytecode_bytes` with
 `unspin memory-inspect --json`.
+
+### Run WASI commands with kwwasi
+
+Set `config.vm.wasi = true` for a **trusted guest and trusted commands**.
+This experimental service defaults to `false` per template. It runs
+executable wasm32-wasi Preview 1 commands with a fresh host process
+(`unspin-vm --wasi-worker`) for each invocation. File operations use the
+guest's credentials, descriptors and filesystem over vsock. Networking
+and the kwemu JIT are optional. The worker has resource limits and is
+unsuitable for sandboxing untrusted modules.
+
+The [WASI example](examples/wasi/Unfile) runs without a persistent disk.
+With the source CLI on your PATH and Zig installed, try it from the
+repository root. The command reads the guest's Alpine version.
+
+```sh
+cd examples/wasi
+zig cc -target wasm32-wasi -mcpu=generic -O2 -s read-line.c -o read-line.wasm
+unspin up
+unspin cp read-line.wasm :/tmp/read-line.wasm
+unspin exec -- chmod +x /tmp/read-line.wasm
+unspin exec -- /tmp/read-line.wasm /etc/alpine-release
+unspin memory-inspect --json
+unspin halt
+```
+
+Check `kwwasi.workers.last_exit` after a command completes. Apply Unfile
+changes with `unspin restart`. Snapshots and forks retain the setting.
+Run active WASI commands again after restoring a snapshot. See the
+[supported WASI profile](https://github.com/udzura/wardite-unkernel/blob/d38c46de0a0d7480b59308880798cc28790c25db/README.md#run-a-wasi-command-inside-linux)
+for supported calls and worker limits.
 
 ## Run commands and send input
 

@@ -27,6 +27,9 @@ ruby test/host_memory.rb
 ruby test/proc_memory.rb
 test/memory-inspect
 test/kwemu-jit
+# Reuse the Linux toolchain downloaded by script/build-agent when needed.
+zig=$(command -v zig || build/unspin-images/script/zig)
+ZIG="$zig" test/kwwasi
 test/snapshot
 test/fork
 test/named-fork
