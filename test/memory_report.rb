@@ -23,6 +23,7 @@ report = {
 }
 
 rows = Unspin::MemoryReport.rows(report)
+raise rows.inspect unless rows.include?(["Host VM", "Process memory", "unavailable"])
 raise rows.inspect unless rows.include?(["Kernel", "Linear memory", "128.0MiB"]) &&
   rows.include?(["", "WMIR mapping", "90.0MiB"]) && rows.include?(["", "  of which records", "76.0MiB"]) &&
   rows.include?(["kwemu", "Linked instances / slots", "3 / 3"]) &&
@@ -34,6 +35,9 @@ raise rows.inspect unless rows.include?(["Kernel", "Linear memory", "128.0MiB"])
   rows.include?(["", "MIR decoder buffer", "104B"])
 
 report["kwwasi"] = {"cache" => nil, "workers" => {"active" => 0, "at_load" => [], "last_exit" => nil}}
+report["host"]["process"] = {"rss_bytes" => 2 << 20, "pss_bytes" => nil}
 rows = Unspin::MemoryReport.rows(report)
+raise rows.inspect unless rows.include?(["Host VM", "Proportional set (PSS)", "-"]) &&
+  rows.include?(["", "Resident set (RSS)", "2.0MiB"])
 raise rows.inspect unless rows.last(2) == [["kwwasi", "Active workers", "0"], ["", "Cache", "off"]]
 puts "VM memory report with linked code, cached files and worker samples OK"

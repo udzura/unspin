@@ -234,16 +234,28 @@ Sizes are integer bytes. The table formats them in binary units.
 
 - `kernel` covers guest-visible linear memory, prepared and pending functions,
   MIR bytecode, instructions, metadata, decoder buffers, WMIR and native code.
-- `host` covers the initramfs and the read-only root image.
+- `host` covers the initramfs, the read-only root image and the VM process.
 - `kwemu` reports generated code separately from shared kernel memory.
 - `kwwasi` separates cached Wasm, MIR2 files on disk and worker samples.
   A worker's last exit sample can outlive the process.
 
 The current VM starts with kwemu JIT and kwwasi off. JSON reports
 `kwemu.enabled: false` and `kwwasi: null`. Inspection does not enable them.
-These are logical sizes. WMIR records are part of the mapping, and mapped
-pages may be nonresident. Adding the rows cannot give process RSS or
-physical footprint.
+
+`host.process` measures the selected instance's `unspin-vm`. The controller
+matches its own child by executable. This excludes the controller itself,
+network helpers and WASI worker processes. A missing or ambiguous match
+gives `null` and leaves the runtime counters available.
+
+| Platform | Fields under `host.process` |
+| --- | --- |
+| macOS | `pid`, `phys_footprint_bytes` and `rss_bytes` from the kernel's process resource accounting. |
+| Linux | `pid`, `rss_bytes` and `pss_bytes` from `/proc/<pid>/smaps_rollup`. If unavailable, use `VmRSS` from `status` and show `null` for missing PSS. |
+
+RSS counts resident pages in full. PSS apportions shared pages between
+processes. macOS accounts for physical footprint separately. The logical
+runtime sizes can overlap these metrics. WMIR records are part of the
+mapping and only some pages may be resident. Do not sum the rows.
 
 ## Save a named instance and fork it
 

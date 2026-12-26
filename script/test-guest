@@ -23,6 +23,7 @@ test/agent
 ruby test/stats.rb
 test/stats
 ruby test/memory_report.rb
+ruby test/host_memory.rb
 test/memory-inspect
 test/snapshot
 test/fork

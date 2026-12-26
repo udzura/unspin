@@ -21,6 +21,15 @@ in_project do
     raise table unless table.start_with?("VM web") && table.match?(/Linear memory\s+128\.0MiB/) &&
       table.include?("WMIR mapping") && table.match?(/kwemu\s+JIT\s+off/) && table.match?(/kwwasi\s+Service\s+off/)
     data = JSON.parse(run("memory-inspect", "--json", "--target", "web"))
+    process = data.fetch("host").fetch("process")
+    raise data.inspect unless process && process.fetch("pid").positive? && process.fetch("rss_bytes").positive?
+    raise table unless table.include?("Resident set (RSS)")
+    if RUBY_PLATFORM.include?("darwin")
+      raise process.inspect unless process.fetch("phys_footprint_bytes").positive? && table.include?("Physical footprint")
+    elsif RUBY_PLATFORM.include?("linux")
+      raise table unless table.include?("Proportional set (PSS)")
+      raise process.inspect if File.readable?("/proc/self/smaps_rollup") && !process.fetch("pss_bytes")&.positive?
+    end
     kernel = data.fetch("kernel")
     raise data.inspect unless data["name"] == "web" && kernel["linear_memory_bytes"] == 128 << 20 &&
       kernel["mir_bytecode_bytes"].positive? && kernel["prepared_functions"].positive? &&
@@ -36,6 +45,7 @@ in_project do
           2.times do
             sample = JSON.parse(stream.readline)
             raise sample.inspect unless sample.fetch("name") == "web" &&
+              sample.dig("host", "process", "pid") == process.fetch("pid") &&
               sample.dig("kernel", "wmir_mapped_bytes") == kernel.fetch("wmir_mapped_bytes")
           end
         end
