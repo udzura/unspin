@@ -31,7 +31,7 @@ module Unspin
         status          Show the state of one instance
         ports [--json]  Show TCP forwards and guest IPv4 listeners
         stats [--json] [--watch]  Show guest resource usage once or every second
-        memory-inspect [--json]   Show logical memory sizes in the VM runtime
+        memory-inspect [--json] [--watch]  Show VM runtime memory once or every second
         console         Enter the guest shell (exit logs out, Ctrl+] detaches)
         cp SRC DST      Copy one file (prefix the guest path with :/)
         exec [-i] [--user USER] [--] CMD ...    Run a guest command over vsock
@@ -199,44 +199,58 @@ module Unspin
     end
 
     def memory_inspect(args)
-      unless args.empty? || args == ["--json"]
-        raise ArgumentError, "usage: unspin memory-inspect [--target NAME] [--json]"
+      check_report_options("memory-inspect", args)
+      require_relative "memory_report"
+      report_loop(args) do |json|
+        output = control_output("memory-inspect")
+        json ? output : MemoryReport.rows(JSON.parse(output))
       end
-
-      output = control_output("memory-inspect")
-      if args.first == "--json"
-        puts output
-      else
-        require_relative "memory_report"
-        print_table(MemoryReport.rows(JSON.parse(output)))
-      end
-      0
     end
 
     def stats(args)
-      unless args.uniq == args && (args - %w[--json --watch]).empty?
-        raise ArgumentError, "usage: unspin stats [--target NAME] [--json] [--watch]"
-      end
+      check_report_options("stats", args)
       require_relative "stats"
-      watch = args.include?("--watch")
-      json = args.include?("--json")
       previous = Stats.parse(control_output("stats"))
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      redraw = false
-      loop do
-        # Include command and rendering time in the next one-second interval.
-        delay = started + 1.0 - Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        sleep delay if delay.positive?
-        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      report_loop(args, wait_first: true) do |json|
         current = Stats.parse(control_output("stats"))
         report = Stats.new(@instance.name, previous, current).report
+        previous = current
+        json ? JSON.generate(report) : [Stats::HEADER, Stats.row(report)]
+      end
+    end
+
+    def check_report_options(command, args)
+      unless args.uniq == args && (args - %w[--json --watch]).empty?
+        raise ArgumentError, "usage: unspin #{command} [--target NAME] [--json] [--watch]"
+      end
+    end
+
+    # Guest rates need a baseline interval. VM memory is a point-in-time
+    # sample, so its first report can be printed immediately.
+    def report_loop(args, wait_first: false)
+      watch = args.include?("--watch")
+      json = args.include?("--json")
+      terminal = watch && !json && STDOUT.tty? && ENV["TERM"] != "dumb"
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC) if wait_first
+      redraw = 0
+      previous_size = nil
+      loop do
+        # Include command and rendering time in the next one-second interval.
+        if started
+          delay = started + 1.0 - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          sleep delay if delay.positive?
+        end
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        output = yield json
         begin
           if json
-            puts JSON.generate(report)
+            puts output
           else
-            print "\e[2A\e[J" if redraw
-            width = print_table([Stats::HEADER, Stats.row(report)])
-            redraw = watch && STDOUT.tty? && ENV["TERM"] != "dumb" && width < STDOUT.winsize.last
+            size = STDOUT.winsize if terminal
+            print "\e[#{redraw}A\e[J" if redraw.positive? && previous_size == size
+            width = print_table(output)
+            redraw = terminal && output.size < size.first && width < size.last ? output.size : 0
+            previous_size = size
           end
           STDOUT.flush
         rescue Errno::EPIPE
@@ -244,7 +258,6 @@ module Unspin
           break # A downstream consumer such as head has enough samples.
         end
         break unless watch
-        previous = current
       end
       0
     end

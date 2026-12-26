@@ -75,9 +75,13 @@ unspin stats --watch --json
 ```sh
 unspin memory-inspect
 unspin memory-inspect --target web --json
+unspin memory-inspect --watch
+unspin memory-inspect --target web --watch --json
 ```
 
 起動済みの VM に問い合わせて、その時点の内訳を表示する。Unfile の読み込みやゲストへのエージェント転送は行わない。ゲスト Linux の使用量は `unspin stats` で確認できる。
+
+`--watch` は初回の結果をすぐに表示し、以降は約 1 秒ごとに更新する。表が端末に収まれば同じ位置に描画する。`--watch --json` は 1 行に 1 オブジェクトの JSON を出力する。`Ctrl+C` で表示を終了しても VM は動き続ける。
 
 `--json` はインスタンス名 `name` と `kernel`、`host`、`kwemu`、`kwwasi` を返す。容量の単位はバイト。カーネルの線形メモリ、MIR バイトコードやメタデータ、WMIR マッピング、ホストが保持するイメージなどが対象になる。WMIR のレコードはマッピングに含まれる。これらの論理サイズを合計してもプロセスの RSS や物理メモリ使用量にはならない。
 
