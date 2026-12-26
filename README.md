@@ -5,7 +5,7 @@ console, run commands over vsock and shut it down from the same directory.
 
 [日本語の手順](docs/quickstart-ja.md) · [Example Unfile](examples/alpine/Unfile)
 
-[Fluxpinel](https://github.com/matz/spinel/tree/2fd3bb6c2de760604359e48ec71d78b7be4b95f2/fluxpinel)
+[Fluxpinel](https://github.com/matz/spinel/tree/77dfbc2081cee73957a1446cab9279d935549f6a/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
 [wardite-unkernel](https://github.com/udzura/wardite-unkernel)
 and [Wardite](https://github.com/udzura/wardite) into one
@@ -41,7 +41,7 @@ Linux builds can also use the Zig download pinned in unspin-images.
 ```sh
 git clone https://github.com/matz/spinel.git spinel-unspin
 cd spinel-unspin
-git checkout 2fd3bb6c2de760604359e48ec71d78b7be4b95f2
+git checkout 77dfbc2081cee73957a1446cab9279d935549f6a
 make deps
 make -j4 fluxpinel
 export PATH="$PWD/bin:$PATH"
@@ -233,7 +233,7 @@ Pipes receive complete tables, or one flushed JSON object per line with
 `--watch --json`. Ctrl+C stops the client and leaves the VM running.
 
 JSON includes the instance `name`, a `guest` object and the four sections from
-[`Session#memory_stats`](https://github.com/udzura/wardite-unkernel/blob/82db96364497a20f1849f6d318fbfdae9e980886/README.md#inspect-vm-memory).
+[`Session#memory_stats`](https://github.com/udzura/wardite-unkernel/blob/9f537c62759a519ba4ca54a878696adc083e0b47/README.md#inspect-vm-memory).
 Sizes are integer bytes. The table formats them in binary units.
 
 - `kernel` covers guest-visible linear memory, prepared and pending functions,
@@ -477,7 +477,7 @@ unspin halt
 Check `kwwasi.workers.last_exit` after a command completes. Apply Unfile
 changes with `unspin restart`. Snapshots and forks retain the setting.
 Run active WASI commands again after restoring a snapshot. See the
-[supported WASI profile](https://github.com/udzura/wardite-unkernel/blob/82db96364497a20f1849f6d318fbfdae9e980886/README.md#run-a-wasi-command-inside-linux)
+[supported WASI profile](https://github.com/udzura/wardite-unkernel/blob/9f537c62759a519ba4ca54a878696adc083e0b47/README.md#run-a-wasi-command-inside-linux)
 for supported calls and worker limits.
 
 ### Cache repeated WASI commands
