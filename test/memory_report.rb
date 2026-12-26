@@ -24,6 +24,7 @@ report = {
 
 rows = Unspin::MemoryReport.rows(report)
 raise rows.inspect unless rows.include?(["Host VM", "Process memory", "unavailable"])
+raise rows.inspect unless rows.include?(["Guest Linux", "Memory", "unavailable"])
 raise rows.inspect unless rows.include?(["Kernel", "Linear memory", "128.0MiB"]) &&
   rows.include?(["", "WMIR mapping", "90.0MiB"]) && rows.include?(["", "  of which records", "76.0MiB"]) &&
   rows.include?(["kwemu", "Linked instances / slots", "3 / 3"]) &&
@@ -36,7 +37,10 @@ raise rows.inspect unless rows.include?(["Kernel", "Linear memory", "128.0MiB"])
 
 report["kwwasi"] = {"cache" => nil, "workers" => {"active" => 0, "at_load" => [], "last_exit" => nil}}
 report["host"]["process"] = {"rss_bytes" => 2 << 20, "pss_bytes" => nil}
+report["guest"] = {"total_bytes" => 8 << 20, "available_bytes" => 6 << 20, "used_bytes" => 2 << 20, "percent" => 25.0}
 rows = Unspin::MemoryReport.rows(report)
+raise rows.inspect unless rows.include?(["Guest Linux", "Used / total", "2.0MiB / 8.0MiB (25.0%)"]) &&
+  rows.include?(["", "Available", "6.0MiB"])
 raise rows.inspect unless rows.include?(["Host VM", "Proportional set (PSS)", "-"]) &&
   rows.include?(["", "Resident set (RSS)", "2.0MiB"])
 raise rows.inspect unless rows.last(2) == [["kwwasi", "Active workers", "0"], ["", "Cache", "off"]]

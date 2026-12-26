@@ -31,7 +31,7 @@ module Unspin
         status          Show the state of one instance
         ports [--json]  Show TCP forwards and guest IPv4 listeners
         stats [--json] [--watch]  Show guest resource usage once or every second
-        memory-inspect [--json] [--watch]  Show VM runtime memory once or every second
+        memory-inspect [--json] [--watch]  Show host, guest and runtime memory
         console         Enter the guest shell (exit logs out, Ctrl+] detaches)
         cp SRC DST      Copy one file (prefix the guest path with :/)
         exec [-i] [--user USER] [--] CMD ...    Run a guest command over vsock

@@ -21,6 +21,12 @@ in_project do
     raise table unless table.start_with?("VM web") && table.match?(/Linear memory\s+128\.0MiB/) &&
       table.include?("WMIR mapping") && table.match?(/kwemu\s+JIT\s+off/) && table.match?(/kwwasi\s+Service\s+off/)
     data = JSON.parse(run("memory-inspect", "--json", "--target", "web"))
+    raise table unless table.match?(/Guest Linux\s+Used \/ total/) && table.include?("Available")
+    guest = data.fetch("guest")
+    total = run("exec", "--target", "web", "--", "/bin/cat", "/proc/meminfo")[/^MemTotal:\s+(\d+) kB$/, 1].to_i * 1024
+    raise guest.inspect unless total.positive? && guest.fetch("total_bytes") == total &&
+      guest.fetch("available_bytes").between?(0, total) && guest.fetch("used_bytes") == total - guest["available_bytes"] &&
+      guest.fetch("percent") == (100.0 * guest["used_bytes"] / total).round(2)
     process = data.fetch("host").fetch("process")
     raise data.inspect unless process && process.fetch("pid").positive? && process.fetch("rss_bytes").positive?
     raise table unless table.include?("Resident set (RSS)")
@@ -45,6 +51,7 @@ in_project do
           2.times do
             sample = JSON.parse(stream.readline)
             raise sample.inspect unless sample.fetch("name") == "web" &&
+              sample.dig("guest", "total_bytes") == total &&
               sample.dig("host", "process", "pid") == process.fetch("pid") &&
               sample.dig("kernel", "wmir_mapped_bytes") == kernel.fetch("wmir_mapped_bytes")
           end
@@ -62,6 +69,7 @@ in_project do
           2.times do
             frame = Array.new(table.lines.size) { stream.readline }.join
             raise frame unless frame.start_with?("VM web") && frame.include?("WMIR mapping") &&
+              frame.include?("Guest Linux") && frame.include?("Host VM") &&
               frame.match?(/Linear memory\s+128\.0MiB/) && !frame.include?("\e")
           end
           stream.close

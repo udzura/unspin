@@ -219,22 +219,29 @@ unspin memory-inspect --watch
 unspin memory-inspect --target web --watch --json
 ```
 
-This command asks a running VM for one sample over its control socket.
-It reads no Unfile, uploads no agent and runs no guest command. Use
-`unspin stats` for the guest's own Linux memory usage.
+This command shows the host VM process, guest Linux memory and Wardite
+runtime counters together. The controller queries the running VM, samples
+the host process, then runs `/bin/cat /proc/meminfo` once as the ordinary
+guest user. It reads no Unfile and uploads no agent.
+
+See the [field guide in Japanese](docs/memory-inspect-ja.md) for a sample
+report, the corresponding JSON keys and which sizes overlap.
 
 `--watch` prints the first sample immediately, then refreshes about once
 per second. A terminal with room for the whole table redraws in place.
 Pipes receive complete tables, or one flushed JSON object per line with
 `--watch --json`. Ctrl+C stops the client and leaves the VM running.
 
-JSON includes the instance `name` and the four sections returned by
+JSON includes the instance `name`, a `guest` object and the four sections from
 [`Session#memory_stats`](https://github.com/udzura/wardite-unkernel/blob/d38c46de0a0d7480b59308880798cc28790c25db/README.md#inspect-vm-memory).
 Sizes are integer bytes. The table formats them in binary units.
 
 - `kernel` covers guest-visible linear memory, prepared and pending functions,
   MIR bytecode, instructions, metadata, decoder buffers, WMIR and native code.
 - `host` covers the initramfs, the read-only root image and the VM process.
+- `guest` reports `total_bytes` and `available_bytes` from MemTotal and
+  MemAvailable. Like `unspin stats`, it calculates `used_bytes` as their
+  difference and `percent` as the used share of the total.
 - `kwemu` reports generated code separately from shared kernel memory.
 - `kwwasi` separates cached Wasm, MIR2 files on disk and worker samples.
   A worker's last exit sample can outlive the process.
@@ -256,6 +263,13 @@ RSS counts resident pages in full. PSS apportions shared pages between
 processes. macOS accounts for physical footprint separately. The logical
 runtime sizes can overlap these metrics. WMIR records are part of the
 mapping and only some pages may be resident. Do not sum the rows.
+
+Guest usage is inside the VM's linear memory. Linux can reserve some of
+that memory, so MemTotal can be smaller than the linear memory size. The
+readings are sequential. If MemAvailable is missing or invalid, the report
+keeps the total and returns `null` for available, used and percent. A guest
+command failure, a five-second timeout or a missing total gives `guest: null`
+and leaves the host and runtime sections available.
 
 ## Save a named instance and fork it
 
