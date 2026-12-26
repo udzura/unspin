@@ -61,6 +61,13 @@ unspin halt --target job-1
 unspin ps --json
 ```
 
+## Try the kwemu JIT
+
+Set `config.vm.kwemu_jit = true` in the desired template to translate hot
+AArch64 blocks into Wasm. The default is `false`. This is independent of
+Wardite's native JIT. Check `kwemu.enabled` and `kwemu.compiled` with
+`unspin memory-inspect --json`. Snapshots and forks retain the setting.
+
 ## Test host files without giving the guest write access
 
 In a fresh project, put the input files in a dedicated `src/` directory

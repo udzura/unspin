@@ -42,6 +42,8 @@ module Unspin
     # Spinel reads these before the compiled Ruby entry point runs.
     def self.environment(gc_full_interval: Config::DEFAULT_GC_FULL_INTERVAL)
       {
+        # Only the selected template may opt in. Session sets this for its VM.
+        "WARDITE_KWEMU_JIT" => nil,
         "SPINEL_WORKERS" => ENV.fetch("SPINEL_WORKERS", "2"),
         "WARDITE_MIR_WORKERS" => ENV.fetch("WARDITE_MIR_WORKERS", "1"),
         "SPINEL_GC_HEADROOM_KB" => ENV.fetch("SPINEL_GC_HEADROOM_KB", "65536"),

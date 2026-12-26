@@ -26,6 +26,7 @@ ruby test/memory_report.rb
 ruby test/host_memory.rb
 ruby test/proc_memory.rb
 test/memory-inspect
+test/kwemu-jit
 test/snapshot
 test/fork
 test/named-fork

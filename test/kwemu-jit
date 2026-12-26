@@ -1,0 +1,37 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+require_relative "integration"
+
+def check_jit
+  count = run("exec", "sh", "-c", 'i=0; while [ "$i" -lt 1500 ]; do i=$((i+1)); done; echo "$i"')
+  raise count unless count == "1500\n"
+  stats = JSON.parse(run("memory-inspect", "--json")).fetch("kwemu")
+  raise stats.inspect unless stats.fetch("enabled") && stats.fetch("compiled").positive? &&
+    stats.fetch("failed").zero? && stats.fetch("active_slots").positive? && stats.fetch("mir_bytecode_bytes").positive?
+end
+
+in_project do
+  File.write("Unfile", <<~RUBY)
+    Unspin.configure do |config|
+      config.vm.template :jit do |vm|
+        vm.persistent = false
+        vm.kwemu_jit = true
+      end
+    end
+  RUBY
+  run "up", "--quiet", "--template", "jit"
+  check_jit
+  run "snapshot", "warm"
+  run "halt"
+  File.write("Unfile", 'raise "must use snapshot settings"')
+  run "fork", "warm", "child"
+  Dir.chdir("child") do
+    raise "missing JIT setting" unless File.read("Unfile").include?("config.vm.kwemu_jit = true")
+    check_jit
+  ensure
+    run "halt"
+  end
+end
+puts "kwemu JIT compiled guest code before and after a snapshot fork"
