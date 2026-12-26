@@ -34,6 +34,10 @@ in_project do
   sample = inspect_vm.dig("kwwasi", "workers", "last_exit")
   raise sample.inspect unless sample.fetch("mir_bytecode_bytes").positive? && !sample.fetch("mir_cache_hit")
 
+  # Closing after one line rewinds the unread buffer with a negative fd_seek.
+  first = run("exec", "head", "-n", "1", "/proc/meminfo")
+  raise "wrong first line" unless run("exec", "/tmp/read-line.wasm", "/proc/meminfo") == first
+
   # Block in the guest until we have sampled both processes.
   run "exec", "mkfifo", "/tmp/input"
   Open3.popen2e(CLI, "exec", "/tmp/read-line.wasm", "/tmp/input") do |_, output, child|
