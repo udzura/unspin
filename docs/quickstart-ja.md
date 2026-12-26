@@ -85,6 +85,8 @@ unspin memory-inspect --target web --watch --json
 
 `--json` はインスタンス名 `name` と `kernel`、`host`、`kwemu`、`kwwasi` を返す。容量の単位はバイト。カーネルの線形メモリ、MIR バイトコードやメタデータ、WMIR マッピング、ホストが保持するイメージなどが対象になる。WMIR のレコードはマッピングに含まれる。これらの論理サイズを合計してもプロセスの RSS や物理メモリ使用量にはならない。
 
+表の `Host VM` と JSON の `host.process` は、選択した `unspin-vm` プロセスだけを対象にする。macOS では physical footprint と RSS、Linux では共有ページを按分した PSS と RSS を表示する。Linux で `smaps_rollup` を読めない場合は `status` の `VmRSS` を使い、PSS は `-` になる。対象を特定できない場合、`host.process` は `null` になる。
+
 現在の unspin では kwemu JIT と kwwasi は無効で、表には `off`、JSON には `kwemu.enabled` が `false`、`kwwasi` が `null` と表示される。
 
 ## 全世代 GC の間隔を調整する

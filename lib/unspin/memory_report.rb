@@ -10,14 +10,15 @@ module Unspin
       kernel = report.fetch("kernel")
       host = report.fetch("host")
       jit = report.fetch("kwemu")
-      rows = [["VM #{report.fetch('name')}", "METRIC", "LOGICAL SIZE / COUNT"]]
+      rows = [["VM #{report.fetch('name')}", "METRIC", "VALUE"]]
+      process_rows(rows, host["process"])
       rows << ["Kernel", "Linear memory", Stats.size(kernel.fetch("linear_memory_bytes"))]
       code_rows(rows, kernel)
       rows << ["", "MIR decoder buffer", Stats.size(kernel.fetch("mir_cache_buffer_bytes"))]
       rows << ["", "MIR2 file", Stats.size(kernel.fetch("mir_cache_entry_bytes"))]
       rows << ["", "WMIR mapping", Stats.size(kernel.fetch("wmir_mapped_bytes"))]
       rows << ["", "  of which records", Stats.size(kernel.fetch("wmir_record_bytes"))]
-      rows << ["Host", "Initramfs", Stats.size(host.fetch("initrd_bytes"))]
+      rows << ["Images", "Initramfs", Stats.size(host.fetch("initrd_bytes"))]
       rows << ["", "Root image", Stats.size(host.fetch("root_image_bytes"))]
 
       if jit.fetch("enabled")
@@ -29,6 +30,17 @@ module Unspin
       end
       wasi_rows(rows, report.fetch("kwwasi"))
       rows
+    end
+
+    def self.process_rows(rows, process)
+      return rows << ["Host VM", "Process memory", "unavailable"] unless process
+
+      if process.key?("phys_footprint_bytes")
+        rows << ["Host VM", "Physical footprint", Stats.size(process["phys_footprint_bytes"])]
+      else
+        rows << ["Host VM", "Proportional set (PSS)", Stats.size(process["pss_bytes"])]
+      end
+      rows << ["", "Resident set (RSS)", Stats.size(process.fetch("rss_bytes"))]
     end
 
     def self.code_rows(rows, runtime)

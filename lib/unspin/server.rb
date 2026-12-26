@@ -5,6 +5,7 @@ require_relative "../../vendor/packages/wardite-unkernel-0.4.1/lib/wardite/unker
 require_relative "snapshots"
 require_relative "ports"
 require_relative "agent"
+require_relative "host_memory"
 
 module Unspin
   # One daemon owns the serial terminal, the guest, and the vsock endpoints.
@@ -267,7 +268,9 @@ module Unspin
       return provision(request.fetch("scripts"), vm) if action == "provision"
       if action == "memory-inspect"
         # This is a VM device request. It needs neither kwtty nor the guest agent.
-        return result(0, JSON.generate({name: @instance.name}.merge(vm.memory_stats)))
+        report = vm.memory_stats
+        report.fetch(:host)[:process] = HostMemory.sample(VM::BINARY)
+        return result(0, JSON.generate({name: @instance.name}.merge(report)))
       end
 
       command = if action == "stats" || action == "ports"
