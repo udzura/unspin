@@ -78,6 +78,12 @@ to set execute permission and run it. Check `kwwasi.workers.last_exit` in
 `unspin memory-inspect --json`. Restore keeps the setting and drops active
 worker connections.
 
+For repeated commands, set `config.vm.wasi_cache = true` alongside
+`config.vm.wasi = true` only when all guest processes are trusted.
+It defaults to `false`. Check `kwwasi.cache` and
+`kwwasi.workers.last_exit.mir_cache_hit`. Restart, restore and fork
+start with empty per-VM Wasm and MIR2 caches.
+
 ## Test host files without giving the guest write access
 
 In a fresh project, put the input files in a dedicated `src/` directory

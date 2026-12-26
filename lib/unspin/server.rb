@@ -112,7 +112,7 @@ module Unspin
           @vm = Wardite::Unkernel.boot(
             host_command: VM.host_command(kernel, @instance.name),
             kwemu_jit: @config.fetch("kwemu_jit"),
-            wasi: @config.fetch("wasi"),
+            wasi: @config.fetch("wasi"), wasi_cache: @config.fetch("wasi_cache"),
             wasi_command: @config["wasi"] ? [VM::BINARY, "--wasi-worker"] : nil,
             idle_gc: @config.fetch("idle_gc"),
             data: disk, restore: restore,
