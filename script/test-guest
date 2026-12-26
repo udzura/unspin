@@ -22,6 +22,8 @@ ruby test/agent_readback.rb
 test/agent
 ruby test/stats.rb
 test/stats
+ruby test/memory_report.rb
+test/memory-inspect
 test/snapshot
 test/fork
 test/named-fork
