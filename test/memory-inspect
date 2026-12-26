@@ -13,6 +13,8 @@ in_project do
   raise "memory-inspect created project state" if File.exist?(".unspin")
 
   File.write("Unfile", "Unspin.configure { |c| c.vm.persistent = false }")
+  # Ambient Wardite settings must not opt a template into the JIT.
+  ENV["WARDITE_KWEMU_JIT"] = "1"
   begin
     run "up", "--name", "web", "--quiet"
     File.write("Unfile", 'raise "unexpected Unfile evaluation"')

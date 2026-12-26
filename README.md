@@ -246,7 +246,7 @@ Sizes are integer bytes. The table formats them in binary units.
 - `kwwasi` separates cached Wasm, MIR2 files on disk and worker samples.
   A worker's last exit sample can outlive the process.
 
-The current VM starts with kwemu JIT and kwwasi off. JSON reports
+By default, kwemu JIT and kwwasi are off. JSON reports
 `kwemu.enabled: false` and `kwwasi: null`. Inspection does not enable them.
 
 `host.process` measures the selected instance's `unspin-vm`. The controller
@@ -429,6 +429,24 @@ end
   Control traffic stays on a local Unix socket under `.unspin/` (mode 0700).
   Check `.unspin/host.log` for startup errors. Keep this directory out of git.
   Halt every VM before moving a project or working with its disks.
+
+### Enable the experimental kwemu JIT
+
+```ruby
+Unspin.configure do |config|
+  config.vm.kwemu_jit = true
+end
+```
+
+kwemu translates frequently executed AArch64 blocks into Wasm. Wardite
+executes those blocks using the kernel's memory. Wardite's native MIR JIT
+stays off. Compilation has a cost, so compare the same workload with the
+option on and off.
+
+The setting defaults to `false` per template. Apply edits with
+`unspin restart`. Snapshots and forks keep the setting. Check
+`kwemu.enabled`, `kwemu.compiled` and `kwemu.mir_bytecode_bytes` with
+`unspin memory-inspect --json`.
 
 ## Run commands and send input
 

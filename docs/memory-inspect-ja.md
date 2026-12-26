@@ -99,11 +99,11 @@ MIR のバイトコード・命令・メタデータは使用中の配列要素�
 
 ## kwemu と kwwasi の値を読む
 
-現在の unspin では両機能とも無効で、`kwemu` は `JIT off`（`kwemu.enabled` が `false`）、`kwwasi` は `Service off`（`kwwasi` が `null`）になる。計測してもこれらの機能は有効にならない。以下は [wardite-unkernel の機能](https://github.com/udzura/wardite-unkernel/blob/d38c46de0a0d7480b59308880798cc28790c25db/README.md#inspect-vm-memory) が有効なときの読み方。
+既定では両機能とも無効で、`kwemu` は `JIT off`（`kwemu.enabled` が `false`）、`kwwasi` は `Service off`（`kwwasi` が `null`）になる。計測してもこれらの機能は有効にならない。以下は [wardite-unkernel の機能](https://github.com/udzura/wardite-unkernel/blob/d38c46de0a0d7480b59308880798cc28790c25db/README.md#inspect-vm-memory) が有効なときの読み方。
 
 ### kwemu が生成したコード
 
-kwemu の JIT は頻繁に実行する AArch64 命令列を Wasm に変換する。Wardite がその Wasm を実行する。
+`config.vm.kwemu_jit = true` を指定すると、kwemu の JIT が頻繁に実行する AArch64 命令列を Wasm に変換する。Wardite がその Wasm を実行する。
 
 - **Linked instances / slots**（`kwemu.linked_instances` / `kwemu.active_slots`）は、カーネルの関数テーブルが直接参照する別の Wasm インスタンス数と、kwemu が使っているスロット数。同じインスタンスを複数のスロットが参照しても、コードの集計は 1 回。
 - **Compiled / failed / freed**（`kwemu.compiled` / `kwemu.failed` / `kwemu.freed`）は、起動後のコンパイル成功・失敗・スロット解放の累積回数。

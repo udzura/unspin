@@ -91,7 +91,19 @@ unspin memory-inspect --target web --watch --json
 
 `Guest Linux` と JSON の `guest` は、`unspin stats` と同じく MemTotal から MemAvailable を引いた使用量と使用率を示す。Linux が予約する領域があるため、MemTotal は線形メモリの容量より小さい場合がある。MemAvailable が不明な場合は総量だけを表示する。読み取りに失敗した場合や 5 秒でタイムアウトした場合は `guest` が `null` になり、他の項目は引き続き確認できる。
 
-現在の unspin では kwemu JIT と kwwasi は無効で、表には `off`、JSON には `kwemu.enabled` が `false`、`kwwasi` が `null` と表示される。
+既定では kwemu JIT と kwwasi は無効で、表には `off`、JSON には `kwemu.enabled` が `false`、`kwwasi` が `null` と表示される。
+
+## kwemu JIT を試す
+
+```ruby
+Unspin.configure do |config|
+  config.vm.kwemu_jit = true
+end
+```
+
+kwemu が頻繁に実行する AArch64 命令列を Wasm に変換し、Wardite が実行する。Wardite のネイティブ MIR JIT は無効のまま。コンパイルの負荷もあるため、同じ処理で有効時と無効時を比較する。
+
+テンプレートごとに指定でき、起動中の VM には `unspin restart` で反映する。スナップショットと fork にも設定が引き継がれる。`unspin memory-inspect --json` で `kwemu.enabled`、コンパイル成功回数 `kwemu.compiled`、生成コードの `kwemu.mir_bytecode_bytes` を確認できる。
 
 ## 全世代 GC の間隔を調整する
 
