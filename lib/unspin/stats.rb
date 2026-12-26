@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "proc_memory"
+
 module Unspin
   # A pair of raw samples from the same guest. Keep rates in bytes per
   # second until rendering so JSON consumers never have to parse units.
@@ -29,14 +31,13 @@ module Unspin
     def report
       total = @current.fetch("memory_total_bytes")
       available = @current["memory_available_bytes"]
-      used = total - available if available && available <= total
       interfaces = @current["interfaces"]
       network = interfaces && interfaces.positive? && interfaces == @previous["interfaces"]
       {
         "name" => @name,
         "interval_seconds" => @seconds,
         "cpu_percent" => percent(delta("cpu_busy_ticks"), delta("cpu_total_ticks")),
-        "memory" => {"used_bytes" => used, "total_bytes" => total, "percent" => percent(used, total)},
+        "memory" => ProcMemory.usage(total, available),
         "network" => {
           "interfaces" => interfaces,
           "rx_bytes_per_second" => network ? rate("rx_bytes") : nil,

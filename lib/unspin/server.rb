@@ -6,6 +6,7 @@ require_relative "snapshots"
 require_relative "ports"
 require_relative "agent"
 require_relative "host_memory"
+require_relative "proc_memory"
 
 module Unspin
   # One daemon owns the serial terminal, the guest, and the vsock endpoints.
@@ -267,9 +268,10 @@ module Unspin
       action = request.fetch("command")
       return provision(request.fetch("scripts"), vm) if action == "provision"
       if action == "memory-inspect"
-        # This is a VM device request. It needs neither kwtty nor the guest agent.
+        # Read the host counters before starting the short-lived guest command.
         report = vm.memory_stats
         report.fetch(:host)[:process] = HostMemory.sample(VM::BINARY)
+        report[:guest] = ProcMemory.guest(vm)
         return result(0, JSON.generate({name: @instance.name}.merge(report)))
       end
 

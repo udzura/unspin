@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "proc_memory"
+
 module Unspin
   # Each instance has its own controller. Only measure a unique, direct
   # child running the VM executable. Never select a PID by its name alone.
@@ -43,14 +45,9 @@ module Unspin
       end
       status = File.read("#{dir}/status")
       return unless status[/^PPid:\s+(\d+)$/, 1] == Process.pid.to_s
-      rss = bytes(rollup, "Rss") || bytes(status, "VmRSS")
+      rss = ProcMemory.bytes(rollup, "Rss") || ProcMemory.bytes(status, "VmRSS")
       return unless rss
-      {pid: pid.to_i, rss_bytes: rss, pss_bytes: bytes(rollup, "Pss")}
-    end
-
-    def self.bytes(text, key)
-      kib = text[/^#{key}:[ \t]+(\d+)[ \t]+kB[ \t]*$/, 1]
-      kib.to_i * 1024 if kib
+      {pid: pid.to_i, rss_bytes: rss, pss_bytes: ProcMemory.bytes(rollup, "Pss")}
     end
   end
 end

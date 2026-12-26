@@ -79,13 +79,15 @@ unspin memory-inspect --watch
 unspin memory-inspect --target web --watch --json
 ```
 
-起動済みの VM に問い合わせて、その時点の内訳を表示する。Unfile の読み込みやゲストへのエージェント転送は行わない。ゲスト Linux の使用量は `unspin stats` で確認できる。
+起動済みの VM について、ホスト側のプロセス、ゲスト Linux、Wardite の内訳を並べて表示する。ランタイムとホストの計測後に、ゲストの一般ユーザーで `/bin/cat /proc/meminfo` を 1 回実行する。Unfile の読み込みやゲストへのエージェント転送は行わない。
 
 `--watch` は初回の結果をすぐに表示し、以降は約 1 秒ごとに更新する。表が端末に収まれば同じ位置に描画する。`--watch --json` は 1 行に 1 オブジェクトの JSON を出力する。`Ctrl+C` で表示を終了しても VM は動き続ける。
 
-`--json` はインスタンス名 `name` と `kernel`、`host`、`kwemu`、`kwwasi` を返す。容量の単位はバイト。カーネルの線形メモリ、MIR バイトコードやメタデータ、WMIR マッピング、ホストが保持するイメージなどが対象になる。WMIR のレコードはマッピングに含まれる。これらの論理サイズを合計してもプロセスの RSS や物理メモリ使用量にはならない。
+`--json` はインスタンス名 `name` と `kernel`、`host`、`guest`、`kwemu`、`kwwasi` を返す。容量の単位はバイト。カーネルの線形メモリ、MIR バイトコードやメタデータ、WMIR マッピング、ホストが保持するイメージなどが対象になる。WMIR のレコードはマッピングに含まれる。各行には重複があるため合計しない。
 
 表の `Host VM` と JSON の `host.process` は、選択した `unspin-vm` プロセスだけを対象にする。macOS では physical footprint と RSS、Linux では共有ページを按分した PSS と RSS を表示する。Linux で `smaps_rollup` を読めない場合は `status` の `VmRSS` を使い、PSS は `-` になる。対象を特定できない場合、`host.process` は `null` になる。
+
+`Guest Linux` と JSON の `guest` は、`unspin stats` と同じく MemTotal から MemAvailable を引いた使用量と使用率を示す。Linux が予約する領域があるため、MemTotal は線形メモリの容量より小さい場合がある。MemAvailable が不明な場合は総量だけを表示する。読み取りに失敗した場合や 5 秒でタイムアウトした場合は `guest` が `null` になり、他の項目は引き続き確認できる。
 
 現在の unspin では kwemu JIT と kwwasi は無効で、表には `off`、JSON には `kwemu.enabled` が `false`、`kwwasi` が `null` と表示される。
 
