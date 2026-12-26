@@ -81,6 +81,8 @@ unspin memory-inspect --target web --watch --json
 
 起動済みの VM について、ホスト側のプロセス、ゲスト Linux、Wardite の内訳を並べて表示する。ランタイムとホストの計測後に、ゲストの一般ユーザーで `/bin/cat /proc/meminfo` を 1 回実行する。Unfile の読み込みやゲストへのエージェント転送は行わない。
 
+表示例と各行の意味、対応する JSON キーは [`unspin memory-inspect` の読み方](memory-inspect-ja.md) を参照。
+
 `--watch` は初回の結果をすぐに表示し、以降は約 1 秒ごとに更新する。表が端末に収まれば同じ位置に描画する。`--watch --json` は 1 行に 1 オブジェクトの JSON を出力する。`Ctrl+C` で表示を終了しても VM は動き続ける。
 
 `--json` はインスタンス名 `name` と `kernel`、`host`、`guest`、`kwemu`、`kwwasi` を返す。容量の単位はバイト。カーネルの線形メモリ、MIR バイトコードやメタデータ、WMIR マッピング、ホストが保持するイメージなどが対象になる。WMIR のレコードはマッピングに含まれる。各行には重複があるため合計しない。

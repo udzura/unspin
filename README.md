@@ -224,6 +224,9 @@ runtime counters together. The controller queries the running VM, samples
 the host process, then runs `/bin/cat /proc/meminfo` once as the ordinary
 guest user. It reads no Unfile and uploads no agent.
 
+See the [field guide in Japanese](docs/memory-inspect-ja.md) for a sample
+report, the corresponding JSON keys and which sizes overlap.
+
 `--watch` prints the first sample immediately, then refreshes about once
 per second. A terminal with room for the whole table redraws in place.
 Pipes receive complete tables, or one flushed JSON object per line with
