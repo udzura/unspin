@@ -113,6 +113,8 @@ MIR のバイトコード・命令・メタデータは使用中の配列要素�
 
 `config.vm.wasi = true` で [kwwasi](quickstart-ja.md#kwwasi-で-wasi-コマンドを実行する) を有効にすると、ゲストから起動した WASI コマンドをホスト側のワーカーで実行する。コマンドごとにワーカーが起動し、管理プロセスが計測結果を保持する。
 
+さらに `config.vm.wasi_cache = true` を指定すると Wasm 本体と MIR2 ファイルを VM ごとに再利用する。キャッシュを利用したかは `kwwasi.workers.last_exit.mir_cache_hit` で確認できる。ディスク上に MIR2 ファイルがあっても、初回の実行はそのファイルを作成したため `false` になる。
+
 | 表の項目 | `kwwasi` 内のキー | 読み方 |
 | --- | --- | --- |
 | Active workers | `workers.active` | 起動処理や終了処理を含め、現在動作中のワーカー数。 |

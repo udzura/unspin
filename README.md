@@ -480,6 +480,32 @@ Run active WASI commands again after restoring a snapshot. See the
 [supported WASI profile](https://github.com/udzura/wardite-unkernel/blob/d38c46de0a0d7480b59308880798cc28790c25db/README.md#run-a-wasi-command-inside-linux)
 for supported calls and worker limits.
 
+### Cache repeated WASI commands
+
+```ruby
+Unspin.configure do |config|
+  config.vm.wasi = true
+  config.vm.wasi_cache = true
+end
+```
+
+`wasi_cache` defaults to `false` and requires `wasi = true` in the same
+template. Enable it only if you trust **all processes in the guest**.
+The guest supplies file identities for reusing uploaded Wasm. The
+controller keeps module bytes in memory and workers cache compiled MIR2
+files in a temporary directory private to that VM. Each invocation still
+gets a fresh worker.
+
+With both options enabled in the WASI example, run the same command twice
+before halting. Inspect `kwwasi.workers.last_exit.mir_cache_hit` after
+each run. The first run creates a MIR2 file and the second can reuse it.
+See `kwwasi.cache` for module and MIR2 counts and sizes. Very recent file
+changes can delay upload reuse for two seconds.
+
+Restarting, restoring or forking starts with empty caches. Snapshots save
+the settings only. The kernel's prepared `unkernel.wmir` has a separate
+lifetime and remains available across boots.
+
 ## Run commands and send input
 
 ```sh

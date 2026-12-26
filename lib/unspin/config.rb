@@ -13,7 +13,7 @@ module Unspin
     DEFAULT_GC_FULL_INTERVAL = 16
 
     attr_accessor :image, :name, :persistent, :gc_full_interval, :idle_gc
-    attr_accessor :kwemu_jit, :wasi
+    attr_accessor :kwemu_jit, :wasi, :wasi_cache
     attr_reader :scripts
 
     def initialize
@@ -24,6 +24,7 @@ module Unspin
       @idle_gc = false
       @kwemu_jit = false
       @wasi = false
+      @wasi_cache = false
       @forwards = []
       @scripts = []
     end
@@ -40,6 +41,7 @@ module Unspin
       config.idle_gc = source["idle_gc"] if source.key?("idle_gc")
       config.kwemu_jit = source.fetch("kwemu_jit", false)
       config.wasi = source.fetch("wasi", false)
+      config.wasi_cache = source.fetch("wasi_cache", false)
       config.share(source.fetch("share"), source.fetch("share_target")) if source["share"]
       raise ArgumentError, "invalid forwarding rules" unless forwards.is_a?(Array)
       forwards.each do |rule|
@@ -108,13 +110,15 @@ module Unspin
       raise ArgumentError, "idle_gc must be true or false" unless idle_gc == true || idle_gc == false
       raise ArgumentError, "kwemu_jit must be true or false" unless kwemu_jit == true || kwemu_jit == false
       raise ArgumentError, "wasi must be true or false" unless wasi == true || wasi == false
+      raise ArgumentError, "wasi_cache must be true or false" unless wasi_cache == true || wasi_cache == false
+      raise ArgumentError, "wasi_cache requires config.vm.wasi = true" if wasi_cache && !wasi
       unless gc_full_interval.is_a?(Integer) && gc_full_interval.between?(0, 4096)
         raise ArgumentError, "gc_full_interval must be an integer from 0 to 4096"
       end
       raise ArgumentError, "cannot forward ports with network disabled" if !network && !@forwards.empty?
       {"name" => name, "image" => image, "persistent" => persistent,
        "gc_full_interval" => gc_full_interval, "idle_gc" => idle_gc,
-       "kwemu_jit" => kwemu_jit, "wasi" => wasi,
+       "kwemu_jit" => kwemu_jit, "wasi" => wasi, "wasi_cache" => wasi_cache,
        "network" => network, "forwards" => @forwards,
        "scripts" => scripts, "share" => @share,
        "share_target" => @share_target}

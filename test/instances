@@ -32,13 +32,16 @@ in_project do
     error = run("validate", success: false)
     raise error unless error.include?("gc_full_interval must be an integer from 0 to 4096")
   end
-  %w[idle_gc kwemu_jit wasi].each do |setting|
+  %w[idle_gc kwemu_jit wasi wasi_cache].each do |setting|
     [1, "false", nil].each do |value|
       File.write("Unfile", "Unspin.configure { |c| c.vm.#{setting} = #{value.inspect} }")
       error = run("validate", success: false)
       raise error unless error.include?("#{setting} must be true or false")
     end
   end
+  File.write("Unfile", "Unspin.configure { |c| c.vm.wasi_cache = true }")
+  error = run("validate", success: false)
+  raise error unless error.include?("wasi_cache requires config.vm.wasi = true")
   raise "created state on invalid input" if File.exist?(".unspin")
 
   Dir.mkdir(".unspin", 0o700)

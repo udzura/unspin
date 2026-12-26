@@ -35,6 +35,7 @@ module Unspin
         file.puts "  config.vm.idle_gc = #{@settings.fetch('idle_gc')}"
         file.puts "  config.vm.kwemu_jit = #{@settings.fetch('kwemu_jit')}"
         file.puts "  config.vm.wasi = #{@settings.fetch('wasi')}"
+        file.puts "  config.vm.wasi_cache = #{@settings.fetch('wasi_cache')}"
         if @settings["share"]
           file.puts "  config.vm.share #{@settings.fetch('share').dump}, #{@settings.fetch('share_target').dump}"
         end

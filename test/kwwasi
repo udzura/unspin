@@ -9,6 +9,15 @@ def inspect_vm
   JSON.parse(run("memory-inspect", "--json"))
 end
 
+def install_module
+  run "cp", "read-line.wasm", ":/tmp/read-line.wasm"
+  run "exec", "chmod", "+x", "/tmp/read-line.wasm"
+end
+
+def read_release
+  run "exec", "/tmp/read-line.wasm", "/etc/alpine-release"
+end
+
 in_project do
   example = File.expand_path("../examples/wasi", __dir__)
   File.write("Unfile", File.read("#{example}/Unfile"))
@@ -19,10 +28,9 @@ in_project do
   pid = initial.fetch("host").fetch("process").fetch("pid")
   wasi = initial.fetch("kwwasi")
   raise wasi.inspect unless wasi.fetch("cache").nil? && wasi.dig("workers", "active").zero?
-  run "cp", "read-line.wasm", ":/tmp/read-line.wasm"
-  run "exec", "chmod", "+x", "/tmp/read-line.wasm"
+  install_module
   release = run("exec", "cat", "/etc/alpine-release")
-  raise "wrong file" unless run("exec", "/tmp/read-line.wasm", "/etc/alpine-release") == release
+  raise "wrong file" unless read_release == release
   sample = inspect_vm.dig("kwwasi", "workers", "last_exit")
   raise sample.inspect unless sample.fetch("mir_bytecode_bytes").positive? && !sample.fetch("mir_cache_hit")
 
@@ -50,6 +58,42 @@ in_project do
   File.write("Unfile", 'raise "restore must use the snapshot"')
   run "restore", "wasi"
   raise "stale worker" unless inspect_vm.fetch("kwwasi").fetch("workers").fetch("last_exit").nil?
-  raise "WASI after restore" unless run("exec", "/tmp/read-line.wasm", "/etc/alpine-release") == release
+  raise "WASI after restore" unless read_release == release
+
+  File.write("Unfile", <<~RUBY)
+    Unspin.configure do |config|
+      config.vm.persistent = false
+      config.vm.kwemu_jit = true
+      config.vm.wasi = true
+      config.vm.wasi_cache = true
+    end
+  RUBY
+  run "restart", "--quiet"
+  install_module
+  # The guest requires a stable file identity for two seconds before reuse.
+  run "exec", "sleep", "3"
+  [false, true].each do |hit|
+    raise "wrong cached output" unless read_release == release
+    report = inspect_vm
+    raise "JIT disabled" unless report.dig("kwemu", "enabled")
+    cache = report.dig("kwwasi", "cache")
+    raise cache.inspect unless cache.fetch("wasm_modules") == 1 && cache.fetch("wasm_bytes") == File.size("read-line.wasm") &&
+      cache.fetch("mir_files") == 1 && cache.fetch("mir_file_bytes").positive?
+    worker = report.dig("kwwasi", "workers", "last_exit")
+    raise worker.inspect unless worker.fetch("mir_cache_hit") == hit
+  end
+
+  run "snapshot", "cached"
+  run "halt"
+  run "fork", "cached", "child"
+  Dir.chdir("child") do
+    raise "missing cache setting" unless File.read("Unfile").include?("config.vm.wasi_cache = true")
+    cache = inspect_vm.dig("kwwasi", "cache")
+    raise "copied cache" unless cache.values.all?(&:zero?)
+    raise "WASI after fork" unless read_release == release
+    raise "unexpected MIR hit" if inspect_vm.dig("kwwasi", "workers", "last_exit", "mir_cache_hit")
+  ensure
+    run "halt"
+  end
 end
-puts "WASI guest files, worker memory and restore OK"
+puts "WASI guest files, live workers, cold/warm MIR, restore and fresh fork cache OK"

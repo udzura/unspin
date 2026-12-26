@@ -124,6 +124,21 @@ unspin halt
 
 実行後は `kwwasi.workers.last_exit` で終了直前の値を確認できる。設定変更は `unspin restart` で反映する。スナップショットと fork には有効・無効の設定が引き継がれる。実行中の WASI コマンドは復元後に再実行する。
 
+## WASI コマンドの MIR キャッシュを使う
+
+```ruby
+Unspin.configure do |config|
+  config.vm.wasi = true
+  config.vm.wasi_cache = true
+end
+```
+
+`wasi_cache` は既定で `false`。同じテンプレートで `wasi = true` が必要。Wasm の再転送を省く判断にゲスト側のファイル情報を使うため、ゲストの全プロセスを信頼できるときだけ有効にする。Wasm 本体は管理プロセスのメモリ、コンパイル済みの MIR2 ファイルは VM ごとの一時ディレクトリに保存する。ワーカーは毎回新しく起動する。
+
+上の例の Unfile に `config.vm.wasi_cache = true` を追加して起動し、同じコマンドを 2 回実行する。実行ごとに `unspin memory-inspect --json` を見ると、`kwwasi.workers.last_exit.mir_cache_hit` が初回は `false`、再利用時は `true` になる。ファイル変更直後の約 2 秒間は、Wasm の再転送が発生する場合がある。
+
+スナップショットには設定だけを保存する。再起動、復元、fork の直後は空のキャッシュで始まる。カーネルの起動用に `unspin prepare` が作る `unkernel.wmir` は引き続き再利用できる。
+
 ## 全世代 GC の間隔を調整する
 
 ホスト側の Spinel は、既定で GC 16 回ごとに全世代を回収する。
