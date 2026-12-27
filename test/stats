@@ -11,7 +11,7 @@ in_project do
   run "stats", "--json", "--json", success: false
   raise unless run("stats", "--target", "web", "--json", success: false).include?("stopped")
   raise "stats created project state" if File.exist?(".unspin")
-  File.write("Unfile", "Unspin.configure { |c| c.vm.network = true }")
+  File.write("Unfile", "Unspin.configure { |c| c.vm.network :enabled }")
   begin
     run "up", "--name", "web", "--quiet"
     File.write("Unfile", 'raise "unexpected Unfile evaluation"')

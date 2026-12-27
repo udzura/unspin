@@ -30,7 +30,7 @@ module Unspin
         file.puts "  config.vm.name = #{@settings.fetch('name').dump}"
         file.puts "  config.vm.image = #{@settings.fetch('image').dump}"
         file.puts "  config.vm.persistent = #{@settings.fetch('persistent')}"
-        file.puts "  config.vm.network = #{@settings.fetch('network')}"
+        file.puts "  config.vm.network :#{Network.saved_mode(@settings.fetch('network'))}"
         file.puts "  config.vm.gc_full_interval = #{@settings.fetch('gc_full_interval')}"
         file.puts "  config.vm.idle_gc = #{@settings.fetch('idle_gc')}"
         file.puts "  config.vm.kwemu_jit = #{@settings.fetch('kwemu_jit')}"

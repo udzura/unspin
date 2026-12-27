@@ -4,13 +4,38 @@
 require_relative "integration"
 
 in_project do
-  File.write("Unfile", "Unspin.configure { |c| c.vm.network = :yes }")
-  raise "bad config" unless run("validate", success: false).include?("network")
+  {
+    "network = true" => "network :enabled",
+    "network = false" => "network :disabled",
+    "network true" => "network :enabled",
+    "network :invalid" => "network mode",
+    "network do |n| end" => "network mode",
+    "network :disabled do |n| end" => "takes no block",
+    "network :disabled; c.vm.network :enabled" => "duplicate network",
+    "network :enabled do |n| n.interface_name = 'wan0' end" => "interface_name",
+    "network :enabled do |n| n.mtu = 1500 end" => "mtu",
+    "network :enabled do |n| n.allow 'github.com', port: 443 end" => "allow requires",
+    "network :enabled do |n| n.deny 'github.com', port: 443 end" => "deny requires",
+    "network :enabled do |n| n.via :vsock end" => "via requires",
+    "network :enabled do |n| n.on_setup {} end" => "on_setup requires",
+    "network :restricted" => "unavailable",
+    "forward guest: 80, host: :auto" => "network :enabled",
+    "network :disabled; c.vm.forward guest: 80, host: 8080" => "network :enabled"
+  }.each do |line, message|
+    File.write("Unfile", "Unspin.configure { |c| c.vm.#{line} }")
+    %w[validate up].each do |command|
+      output = run(command, success: false)
+      raise "#{line}: #{output}" unless output.include?(message)
+    end
+  end
+  raise "invalid config created a VM" if File.exist?(".unspin")
+  File.write("Unfile", "Unspin.configure { |c| c.vm.network :disabled }")
+  run "validate"
   File.write("Unfile", "Unspin.configure { |c| c.vm.persistent = false }")
   run "up", "--quiet"
   run "exec", "test", "-e", "/sys/class/net/eth0", success: false
   run "halt"
-  File.write("Unfile", "Unspin.configure { |c| c.vm.network = true }")
+  File.write("Unfile", "Unspin.configure { |c| c.vm.network :enabled do |net| end }")
   run "up", "--quiet"
   raise "DHCP" unless run("exec", "ip", "-4", "addr", "show", "dev", "eth0").include?("10.0.2.15")
   raise "DNS" unless run("exec", "cat", "/etc/resolv.conf").include?("10.0.2.3")

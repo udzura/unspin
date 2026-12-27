@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "network"
+
 module Unspin
   # Lowercase keeps directory identities unambiguous on case-insensitive hosts.
   def self.identifier(value, kind)
@@ -36,7 +38,7 @@ module Unspin
       config.name = source.fetch("name")
       config.image = source.fetch("image")
       config.persistent = source.fetch("persistent")
-      config.network = source.fetch("network")
+      config.network Network.saved_mode(source.fetch("network"))
       config.gc_full_interval = source["gc_full_interval"] if source.key?("gc_full_interval")
       config.idle_gc = source["idle_gc"] if source.key?("idle_gc")
       config.kwemu_jit = source.fetch("kwemu_jit", false)
@@ -57,12 +59,16 @@ module Unspin
     end
 
     def network=(value)
-      raise ArgumentError, "network must be true or false" unless value == true || value == false
-      @network = value
+      case value
+      when true then raise ArgumentError, "replace config.vm.network = true with config.vm.network :enabled"
+      when false then raise ArgumentError, "use config.vm.network :disabled or omit the setting"
+      else raise ArgumentError, Network::MIGRATE
+      end
     end
 
-    def network
-      @network.nil? ? !@forwards.empty? : @network
+    def network(mode = nil, &block)
+      raise ArgumentError, "duplicate network setting" if @network
+      @network = Network.new(mode, &block)
     end
 
     def forward(guest:, host:)
@@ -115,7 +121,10 @@ module Unspin
       unless gc_full_interval.is_a?(Integer) && gc_full_interval.between?(0, 4096)
         raise ArgumentError, "gc_full_interval must be an integer from 0 to 4096"
       end
-      raise ArgumentError, "cannot forward ports with network disabled" if !network && !@forwards.empty?
+      network = (@network || Network.new(:disabled)).settings
+      if !@forwards.empty? && !Network.nic?(network)
+        raise ArgumentError, "port forwarding requires config.vm.network :enabled"
+      end
       {"name" => name, "image" => image, "persistent" => persistent,
        "gc_full_interval" => gc_full_interval, "idle_gc" => idle_gc,
        "kwemu_jit" => kwemu_jit, "wasi" => wasi, "wasi_cache" => wasi_cache,

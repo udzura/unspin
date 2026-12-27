@@ -28,6 +28,7 @@ in_project do
       c.vm.idle_gc = true
       c.vm.share "source dir", "/mnt/source"
       c.vm.provision :shell, inline: "echo once >> /home/user/count"
+      c.vm.network :enabled
       c.vm.forward host: #{first}, guest: 9000
     end
   RUBY
@@ -64,6 +65,7 @@ in_project do
     run "snapshot", "--delete", "ready"
     branches.each_with_index do |dir, i|
       Dir.chdir(dir) do
+        raise "lost network mode" unless File.read("Unfile").include?("config.vm.network :enabled")
         raise "lost adaptive GC" unless File.read("Unfile").include?("config.vm.gc_full_interval = 0")
         raise "lost idle GC" unless File.read("Unfile").include?("config.vm.idle_gc = true")
         raise "copied provisioner" unless run("validate").include?("0 provisioners")

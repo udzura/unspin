@@ -32,6 +32,7 @@ in_project do
         vm.name = "web"
         vm.gc_full_interval = 8
         vm.idle_gc = true
+        vm.network :enabled
         vm.forward guest: 9000, host: :auto
         vm.provision :shell, inline: "echo once >> /home/user/boots"
       end
@@ -95,7 +96,14 @@ in_project do
     raise "default fork" unless run("exec", *read) == expected
     run "fork", "ready", success: false
     run "snapshot", "--delete", "ready"
+    # A detached instance written before network modes must still cold boot.
+    path = ".unspin/vms/agent-b/instance.json"
+    info = JSON.parse(File.read(path))
+    raise info.inspect unless info.dig("boot", "network") == {"version" => 1, "mode" => "enabled"}
+    info["boot"]["network"] = true
+    File.write(path, JSON.generate(info))
     run "up", "--name", "agent-b", "--quiet"
+    run "exec", "--target", "agent-b", "test", "-e", "/sys/class/net/eth0"
     raise "fork lost disk or reprovisioned" unless
       run("exec", "--target", "agent-b", "cat", "/home/user/disk", "/home/user/boots") == "agent-b\nonce\n"
     raise "lost independent guest" unless run("exec", "--target", "agent-a", *read) == expected
@@ -107,7 +115,7 @@ in_project do
   File.write("Unfile", <<~'RUBY')
     Unspin.configure do |c|
       c.vm.persistent = false
-      c.vm.network = true
+      c.vm.network :enabled
     end
   RUBY
   run "up", "--quiet"
@@ -121,7 +129,16 @@ in_project do
   File.write(path, JSON.generate(invalid))
   run "restore", "ram", success: false
   raise "stopped on invalid settings" unless run("exec", "cat", "/dev/shm/key") == "live\n"
-  File.write(path, manifest)
+  legacy = JSON.parse(manifest)
+  saved = legacy["metadata"]["settings"]
+  [false, {"version" => 2, "mode" => "enabled"}, {"version" => 1, "mode" => "restricted"}].each do |mode|
+    saved["network"] = mode
+    File.write(path, JSON.generate(legacy))
+    run "restore", "ram", success: false
+  end
+  raise "stopped on bad network" unless run("exec", "cat", "/dev/shm/key") == "live\n"
+  saved["network"] = true
+  File.write(path, JSON.generate(legacy))
   begin
     # Only one creator can claim a name, even for a VM without a disk.
     results = 2.times.map do

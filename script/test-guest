@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 ruby test/link_packages.rb
 ruby test/boot_log.rb
 ruby test/guest.rb
+ruby test/network_config.rb
 test/install-skill
 test/lifecycle
 test/network

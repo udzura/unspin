@@ -355,7 +355,7 @@ module Unspin
       return start_new_from_snapshot(path, source, project.settings) unless dir
 
       VM.check_build
-      VM.check_network if source.fetch("network")
+      VM.check_network if Network.nic?(source.fetch("network"))
       project.create(dir)
       Dir.chdir(dir) do
         code = start(false, config: project.settings.merge("template" => "default"), restore: path)
@@ -382,7 +382,7 @@ module Unspin
         return request(socket, "status", {}, quiet: quiet)
       end
       VM.check_build
-      VM.check_network if config.fetch("network")
+      VM.check_network if Network.nic?(config.fetch("network"))
       with_stopped_vm {} if restart
       local, remote = UNIXSocket.pair
       log = File.open(@instance.log, File::WRONLY | File::CREAT | File::APPEND | File::NOFOLLOW, 0o600)

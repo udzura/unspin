@@ -96,6 +96,7 @@ module Unspin
       state = open(dir)
       # Older snapshots ran with these features disabled.
       saved = {"kwemu_jit" => false, "wasi" => false, "wasi_cache" => false}.merge(state.metadata.fetch("settings"))
+      saved["network"] = Network.normalize(saved.fetch("network"))
       state.metadata.fetch("console").unpack1("m0")
       origin = state.metadata["origin"]
       if origin
@@ -114,7 +115,8 @@ module Unspin
       expected.delete("gc_full_interval") unless saved.key?("gc_full_interval")
       expected.delete("idle_gc") unless saved.key?("idle_gc")
       raise "snapshot does not match settings or images" unless saved == expected
-      devices = {"guest" => config["image"], "data" => config["persistent"], "net" => config["network"].to_s}
+      devices = {"guest" => config["image"], "data" => config["persistent"],
+                 "net" => Network.nic?(config.fetch("network")).to_s}
       devices["share"] = [config["share"], config["share_target"]] if config["share"]
       raise "snapshot device mismatch" unless state.devices == devices
       state.verify!

@@ -104,7 +104,7 @@ module Unspin
             idle_gc: @config.fetch("idle_gc"),
             data: disk, restore: restore,
             share: @config["share"], share_target: @config["share_target"],
-            net: @config.fetch("network"), forwards: ports,
+            net: Network.nic?(@config.fetch("network")), forwards: ports,
             kwnet_path: BUNDLED ? VM::KWNET : nil,
             console_io: slave, log: STDERR, timeout: 180
           )

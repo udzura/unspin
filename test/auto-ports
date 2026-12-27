@@ -25,13 +25,14 @@ end
 
 in_project do
   ["guest: :auto, host: 80", "guest: 0, host: :auto", "guest: 80, host: 'auto'",
-   "guest: 80, host: :auto; c.vm.network = false"].each do |rule|
+   "guest: 80, host: :auto; c.vm.network :disabled"].each do |rule|
     File.write("Unfile", "Unspin.configure { |c| c.vm.forward #{rule} }")
     run "validate", success: false
   end
   File.write("Unfile", <<~'RUBY')
     Unspin.configure do |c|
       c.vm.template :web do |vm|
+        vm.network :enabled
         vm.forward guest: 8080, host: :auto
         vm.forward guest: 8081, host: :auto
         vm.provision :shell, inline: <<~SH
