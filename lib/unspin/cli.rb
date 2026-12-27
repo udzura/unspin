@@ -5,7 +5,7 @@ require_relative "vm"
 require_relative "instance"
 
 module Unspin
-  VERSION = "0.3.1"
+  VERSION = "0.3.2"
 
   class CLI
     HELP = <<~TEXT
