@@ -194,11 +194,15 @@ unspin stats --watch --json
 
 Run this against a running instance. The first request uploads a small
 Spinel executable to the guest over vsock. The host reads the saved file back
-and compares it byte for byte before making it executable. Later requests
-reuse it for the lifetime of the VM. Each invocation compares two samples
+and compares it byte for byte before making it executable. It starts one
+resident collector as Alpine's ordinary user and removes the temporary file.
+Each request uses a new host-only vsock stream to the same listener, including
+after snapshot restore. The next request replaces a dead listener or refreshes
+its credentials if the guest passwd or group file changed. No TCP listener or
+network adapter is required. Each invocation compares two samples
 roughly one second apart. It reads no Unfile and starts no VM.
 With `--watch`, the last sample becomes the next baseline. Each update uses
-one guest invocation. Press Ctrl+C to stop watching and leave the VM running.
+one guest request. Press Ctrl+C to stop watching and leave the VM running.
 Combine `--watch --json` for one flushed JSON object per line (NDJSON).
 
 - CPU is the share of aggregate guest CPU time spent executing. Memory

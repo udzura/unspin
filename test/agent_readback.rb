@@ -28,6 +28,9 @@ Dir.mktmpdir("unspin-readback") do |root|
     if argv.first == "/bin/sh"
       raise "unexpected upload" unless stdin == bytes
       Reply.new(true, response, "")
+    elsif argv == [path, "serve"]
+      raise "missing identifier" unless /\A[0-9a-f]{32}\z/.match?(stdin)
+      Reply.new(true, "1040\n", "")
     else
       raise "unexpected path" unless argv.include?(path)
       Reply.new(true, "", "")
@@ -57,7 +60,8 @@ Dir.mktmpdir("unspin-readback") do |root|
 
   response = "#{path}\n".b + bytes
   commands.clear
-  2.times { agent.sample(guest, "stats") }
-  raise commands.inspect unless commands == ["/bin/sh", "chmod", path, path]
+  endpoint = agent.send(:start, guest)
+  raise endpoint.inspect unless endpoint.fetch("port") == 1040
+  raise commands.inspect unless commands == ["/bin/sh", "chmod", path, "rm"]
 end
 puts "Agent readback, cleanup and retry OK"
