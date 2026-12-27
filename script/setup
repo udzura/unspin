@@ -9,6 +9,7 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 export SPINEL_WORKERS="${SPINEL_WORKERS:-2}"
 spin vendor
+spin tree --json | ruby script/link-packages.rb
 mkdir -p build
 echo "Building the Linux guest agent."
 ./script/build-agent

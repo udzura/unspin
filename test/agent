@@ -37,6 +37,8 @@ in_project do
   raise "replaced agent during sampling" unless agents == pids
   raise "clock did not advance" unless sample["time_ns"] > samples.last["time_ns"]
   raise "restarted between samples" unless agents == pids
+  # Finish the init provisioner's disk writes before parking the guest.
+  run "exec", "sync"
   run "snapshot", "resident"
   run "restore", "resident"
   raise "agent not reused on restore" unless run("exec", *parent).strip == pids.first && agents == pids

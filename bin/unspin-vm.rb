@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "wardite-unkernel"
-require_relative "../vendor/packages/wardite-unkernel-0.4.1/lib/wardite/unkernel/wasi_program"
+require "lib/wardite/unkernel/wasi_program"
 
 if ARGV[0] == "--version"
   puts "wardite-unkernel #{Wardite::Unkernel::VERSION} / Wardite #{Wardite::VERSION}"
