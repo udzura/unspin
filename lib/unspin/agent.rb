@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "agent/request"
+
 module Unspin
   # Keep one private guest executable per VM, shared by concurrent clients.
   # No guest work or host file reads are needed until the first sample.
@@ -15,19 +17,46 @@ module Unspin
       trap - EXIT
     SH
 
-    def initialize
+    def initialize(endpoint = nil)
       @lock = Mutex.new
+      @endpoint = endpoint
+    end
+
+    # A restored guest already has the listener. Never execute an old /tmp
+    # path from a snapshot. A stale endpoint gets a fresh verified upload.
+    def snapshot
+      @lock.synchronize { @endpoint }
     end
 
     def sample(vm, command)
-      path = @lock.synchronize { @path ||= install(vm) }
-      result = vm.exec(path, command, user: "user")
-      # Recover on the next request if the guest has cleaned /tmp.
-      @lock.synchronize { @path = nil if @path == path } unless result.success?
-      result
+      request(vm, {"stats" => "S", "ports" => "P"}.fetch(command))
     end
 
     private
+
+    def request(vm, payload)
+      2.times do
+        endpoint = @lock.synchronize { @endpoint ||= start(vm) }
+        response = Request.new(endpoint.fetch("cookie"), payload).call(vm, endpoint.fetch("port"))
+        return response if response
+        @lock.synchronize { @endpoint = nil if @endpoint.equal?(endpoint) }
+      end
+      raise IOError, "guest agent unavailable"
+    end
+
+    def start(vm)
+      path = install(vm)
+      cookie = Random.urandom(16).unpack1("H*")
+      result = vm.exec(path, "serve", user: "user", stdin: cookie)
+      raise "cannot start unspin-agent: #{result.stderr.strip}" unless result.success?
+      port = Integer(result.stdout, 10)
+      raise "invalid agent port" unless port.between?(1024, 0xffff_fffe)
+      {"port" => port, "cookie" => cookie}
+    ensure
+      # The running image stays mapped. Do not leave stale executables in
+      # /tmp or trust a guest pathname on the next bootstrap.
+      vm.exec("rm", "-f", path, user: "user") if path
+    end
 
     def install(vm)
       unless File.file?(BINARY)

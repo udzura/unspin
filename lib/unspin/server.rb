@@ -134,6 +134,7 @@ module Unspin
       if restore
         state = Wardite::Unkernel::Snapshot.new(restore)
         @pending = state.metadata.fetch("console").unpack1("m0")
+        @agent = Agent.new(state.metadata["agent"])
       end
     end
 
@@ -327,6 +328,7 @@ module Unspin
         name = message.fetch("name")
         path = Snapshots.path(name, create: true)
         metadata = Snapshots.metadata(@config, @pending)
+        metadata["agent"] = @agent.snapshot
         @vm.snapshot(path, metadata: metadata)
         respond(socket, result(0, "saved #{name}\n"))
       when "console"

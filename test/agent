@@ -15,7 +15,9 @@ def sample(command = "stats")
 end
 
 def agents
-  run("exec", "sh", "-ec", 'for f in /tmp/unspin-agent.*; do if test -x "$f"; then echo "$f"; fi; done').lines
+  run("exec", "--user", "user", "ps", "-o", "pid,user,args").lines.filter_map do |line|
+    line[/^\s*(\d+)\s+user\s+.*\/tmp\/unspin-agent\.\w+ serve\s*$/, 1]
+  end
 end
 
 in_project do
@@ -28,9 +30,16 @@ in_project do
   samples.each do |row|
     raise row.inspect unless row.fetch("version") == 1 && row.fetch("processes").positive?
   end
-  files = agents
-  raise "expected one upload" unless files.length == 1
+  pids = agents
+  raise "expected one resident, got #{pids}" unless pids.length == 1
   raise "clock did not advance" unless sample["time_ns"] > samples.last["time_ns"]
-  raise "repeated upload" unless agents == files
+  raise "restarted between samples" unless agents == pids
+  run "sudo", "kill", pids.first
+  sample
+  renewed = agents
+  raise "failed to replace a dead agent" unless renewed.size == 1 && renewed != pids
+  run "sudo", "touch", "/etc/group"
+  sample
+  raise "retained old credentials" unless agents.size == 1 && agents != renewed
 end
-puts "Lazy agent transfer and reuse OK"
+puts "Resident agent bootstrap, reuse and recovery OK"
