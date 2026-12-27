@@ -11,8 +11,8 @@ loads the DSL and controls a background process. Spinel compiles the VM,
 and [Wardite](https://github.com/udzura/wardite) into one
 native executable. The guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
-Wasm kernel. Commands use kwtty on vsock port 1022, so provisioning works
-without SSH or a guest network.
+Wasm kernel. Provisioning uses kwtty on vsock port 1022. Ordinary commands
+use a resident guest agent. Both work without SSH or a guest network.
 
 ## Install a macOS arm64 package
 
@@ -23,7 +23,7 @@ the agent skill.
 It resolves `libexec/bin/unspin-vm` and `libexec/bin/kwnet` relative to
 the installed executable, including when launched through a symlink.
 The package also includes a static AArch64 Linux collector in
-`libexec/guest/unspin-agent`. The controller uploads it on demand over vsock
+`libexec/guest/unspin-agent`. The controller uploads it after provisioning over vsock
 and runs it as the ordinary Alpine user. No guest package installation is needed.
 The project Unfile is still loaded at runtime.
 Continue at [First boot](#first-boot). See the [build and Homebrew release
@@ -192,7 +192,7 @@ unspin stats --watch
 unspin stats --watch --json
 ```
 
-Run this against a running instance. The first request uploads a small
+Run this against a running instance. During startup unspin uploads a small
 Spinel executable to the guest over vsock. The host reads the saved file back
 and compares it byte for byte before making it executable. It starts one
 resident collector as Alpine's ordinary user and removes the temporary file.
@@ -525,6 +525,18 @@ and only changes the guest identity. Options precede the command. Use `--`
 to end option parsing. Arguments are literal. Standard input defaults to
 empty. With `-i`, the CLI reads bytes through EOF before sending the request.
 Input and output are buffered. Use `console` for interactive programs.
+
+After provisioning, `up` starts the same unprivileged Spinel agent used by
+`stats` and `ports`. This moves the transfer cost to boot. Each ordinary
+`exec` gets a fresh child process with its own pipes, exit status and working
+directory. Commands can run concurrently. Shell state is never shared.
+
+`sudo`, explicit `--user`, copies, provisioning, stdin over 4 KiB and argv
+blocks over 65,535 bytes keep using kwtty. The console keeps its serial
+connection. If the agent cannot start, ordinary commands still work through
+kwtty. If the connection drops after dispatch, check the guest before
+retrying. The controller cannot tell whether the command succeeded and
+never automatically runs it a second time.
 
 ## Inspect the VM
 

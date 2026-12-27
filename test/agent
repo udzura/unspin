@@ -23,17 +23,23 @@ end
 in_project do
   run "init"
   run "up", "--quiet"
-  raise "eager upload" unless agents.empty?
+  pids = agents
+  raise "missing resident after up" unless pids.size == 1
+  parent = ["sh", "-c", "echo $PPID"]
+  raise "exec bypassed the agent" unless run("exec", *parent).strip == pids.first
+  raise "--user used the agent" if run("exec", "--user", "user", *parent).strip == pids.first
   samples = %w[stats stats ports].map { |cmd| Thread.new { sample(cmd) } }.map(&:value)
   ports = samples.pop
   raise ports.inspect unless ports == {"name" => "default", "ports" => []}
   samples.each do |row|
     raise row.inspect unless row.fetch("version") == 1 && row.fetch("processes").positive?
   end
-  pids = agents
-  raise "expected one resident, got #{pids}" unless pids.length == 1
+  raise "replaced agent during sampling" unless agents == pids
   raise "clock did not advance" unless sample["time_ns"] > samples.last["time_ns"]
   raise "restarted between samples" unless agents == pids
+  run "snapshot", "resident"
+  run "restore", "resident"
+  raise "agent not reused on restore" unless run("exec", *parent).strip == pids.first && agents == pids
   run "sudo", "kill", pids.first
   sample
   renewed = agents

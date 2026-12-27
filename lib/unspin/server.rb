@@ -74,16 +74,27 @@ module Unspin
           else
             boot(kernel, nil, path)
           end
+          start_agent
           return result
         end
         boot(kernel, @config["persistent"] ? @instance.disk : nil)
         progress("Setting hostname to #{name}\n")
         hostname = @vm.exec("hostname", name, user: "0")
         raise "setting hostname: #{hostname.stderr}" unless hostname.success?
-        provision(@config.fetch("scripts"))
+        initial = provision(@config.fetch("scripts"))
+        start_agent if initial["code"].zero?
+        initial
       end
     ensure
       @boot_log = nil
+    end
+
+    def start_agent
+      return if @agent.snapshot
+      progress("Starting unspin-agent as user\n")
+      @agent.warm(@vm)
+    rescue StandardError => error
+      warn "unspin-agent unavailable, using kwtty: #{error.message}"
     end
 
     def progress(bytes)
@@ -285,8 +296,12 @@ module Unspin
       command = if action == "stats" || action == "ports"
         @agent.sample(vm, action)
       else
-        vm.exec(*request.fetch("argv"), user: request.fetch("user", ""),
-                stdin: request.fetch("stdin", "").unpack1("m0"))
+        argv = request.fetch("argv")
+        input = request.fetch("stdin", "").unpack1("m0")
+        # Only ordinary CLI exec sets an explicit empty user. Copies omit
+        # it, and sudo and --user require kwtty to select the account.
+        fast = @agent.exec(vm, argv, input) if request["user"] == ""
+        fast || vm.exec(*argv, user: request.fetch("user", ""), stdin: input)
       end
       if action == "ports" && command.success?
         report = Ports.report(@instance.name, @config.fetch("ports"), command.stdout)
