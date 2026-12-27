@@ -13,6 +13,16 @@ Pause jobs with external side effects before duplicating them. Legacy
 saves without origin metadata can evaluate the matching Unfile on the
 host. RAM and disk contents under `.unspin/snapshots/` can include secrets.
 
+## Build from provisioners alone
+
+If a trusted template already performs all setup, use
+`unspin provision --snapshot baseline --template web` with an unused
+name. Omit `--template web` for the default template. This uses a fresh
+temporary VM and leaves existing disks and host ports alone. Check
+`unspin snapshots --json` for source `provision`, then fork the save.
+A failed script returns its status and publishes no save. Do not add
+`--target` or run provisioners again after forking.
+
 ## Make two independent workers
 
 In a trusted sample project with unused names, prepare the common state

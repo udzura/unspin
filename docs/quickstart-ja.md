@@ -222,6 +222,30 @@ VM は起動し、`ps` には名前が表示される。両方の表示を無効
 起動時に `UNSPIN_ACTIVITY_MONITOR_NAMES=0` を指定する。起動中の VM に反映するには
 `UNSPIN_ACTIVITY_MONITOR_NAMES=0 unspin restart --target foobar` を実行する。
 
+## 起動中の VM がない状態から保存する
+
+上の `rails` テンプレートで一度だけプロビジョニングし、その状態から独立した
+2 台を起動できる。保存名と VM 名には未使用の名前を指定する。
+
+```sh
+unspin provision --snapshot rails-ready --template rails
+unspin fork rails-ready --name worker-a
+unspin fork rails-ready --name worker-b
+unspin exec --target worker-a -- cat /home/user/marker
+unspin halt --target worker-a
+unspin halt --target worker-b
+```
+
+`--template` を省略すると `default` を使う。構築中はテンプレートの NIC 設定を使い、
+ホスト側の転送ポートは開かない。一時 VM のディスクは既存 VM と共有しない。
+書き込みを同期して保存し、一時 VM の終了後に検証が済むと `snapshots --long` に
+保存元 `provision` として表示される。既存の保存は上書きしない。
+スクリプトが失敗した場合はその終了コードを返し、同じ名前で再試行できる。
+
+`--snapshot` は `UNSPIN_VM` を参照せず、`--target` と併用できない。
+稼働中の VM にスクリプトを再適用する場合は `unspin provision --target NAME` を使う。
+メモリやディスクに認証情報が残る可能性があるため、保存内容の取り扱いに注意する。
+
 ## 名前付き VM を保存して同じプロジェクトで分岐する
 
 スナップショットはプロジェクト全体で共有する。既定の VM でも保存名は省略できない。

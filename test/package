@@ -42,6 +42,9 @@ diff -r .claude/skills/unspin "$HOME/.claude/skills/unspin"
 unspin doctor
 unspin init
 unspin validate
+unspin provision --snapshot seed
+test "$(unspin snapshots)" = seed
+test "$(unspin ps --json)" = '[]'
 unspin up --quiet
 test "$(unspin exec hostname)" = alpine-demo
 unspin stats --json | grep -q '"interfaces":0'

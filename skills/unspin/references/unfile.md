@@ -141,7 +141,7 @@ the source tree, copy the inputs into a guest working directory first.
   or share changes, `unspin restart --target trial --quiet` reloads and
   cold boots. Check for running work before restarting. A failed step
   ends the sequence and returns its status. Failure during boot powers
-  down the guest, while explicit `provision` leaves it running.
+  down the guest, while `provision --target trial` leaves it running.
   [Named forks](snapshots.md) have different cold boot behavior.
 
 ## Reach a guest service

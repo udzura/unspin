@@ -37,4 +37,5 @@ ZIG="$zig" test/kwwasi
 test/snapshot
 test/fork
 test/named-fork
+test/provision-snapshot
 test/live-command
