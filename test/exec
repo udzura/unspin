@@ -17,6 +17,12 @@ in_project do
   bytes = (0..255).to_a.pack("C*") * 1200
   raise "unwanted stdin" unless invoke("exec", "cat", input: "ignored").empty?
   raise "binary stdin" unless invoke("exec", "-i", "cat", input: bytes) == bytes
+  raw = bytes.byteslice(0, 4096)
+  script = 'cat; printf "\\377\\000" >&2; exit 12'
+  out = invoke("exec", "-i", "sh", "-c", script, input: raw, code: 12, error: "\xff\0".b)
+  raise "short binary input" unless out == raw
+  raise "literal args" unless invoke("exec", "printf", "<%s>", "", "$HOME", "a b") == "<><$HOME><a b>"
+  raise "signal" unless invoke("exec", "sh", "-c", "kill -TERM $$", code: 143).empty?
   raise "empty stdin" unless invoke("exec", "-i", "cat").empty?
   raise "default user" unless invoke("exec", "id", "-u") == "1000\n"
   [%w[sudo], %w[exec --user root], %w[exec --user=0]].each do |prefix|

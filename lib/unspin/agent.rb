@@ -4,7 +4,7 @@ require_relative "agent/request"
 
 module Unspin
   # Keep one private guest executable per VM, shared by concurrent clients.
-  # No guest work or host file reads are needed until the first sample.
+  # Bootstrap only after provisioning, so the agent inherits the final user.
   class Agent
     BINARY = File.join(ROOT, BUNDLED ? "guest" : "build/guest", "unspin-agent")
     UPLOAD = <<~'SH'
@@ -28,20 +28,42 @@ module Unspin
       @lock.synchronize { @endpoint }
     end
 
+    def warm(vm)
+      @lock.synchronize { @endpoint ||= start(vm) }
+    end
+
+    def exec(vm, argv, stdin)
+      # Keep the established kwtty path for bulk input, oversized requests
+      # and guests without a resident agent. No shell parses the arguments.
+      return if argv.empty? || argv.first.empty? || stdin.bytesize > 4096
+      return unless snapshot&.fetch("exec", false)
+      raise ArgumentError, "invalid command argument" if argv.any? { |arg| arg.include?("\0") }
+      args = argv.join("\0").b << "\0"
+      return if args.bytesize > 65_535
+      request(vm, "E".b << [args.bytesize, stdin.bytesize].pack("V2") << args << stdin, fallback: true)
+    end
+
     def sample(vm, command)
       request(vm, {"stats" => "S", "ports" => "P"}.fetch(command))
     end
 
     private
 
-    def request(vm, payload)
+    def request(vm, payload, fallback: false)
       2.times do
-        endpoint = @lock.synchronize { @endpoint ||= start(vm) }
+        begin
+          endpoint = warm(vm)
+        rescue StandardError
+          # Only bootstrap errors are safe to redirect to kwtty.
+          return if fallback
+          raise
+        end
         response = Request.new(endpoint.fetch("cookie"), payload).call(vm, endpoint.fetch("port"))
         return response if response
         @lock.synchronize { @endpoint = nil if @endpoint.equal?(endpoint) }
       end
-      raise IOError, "guest agent unavailable"
+      raise IOError, "guest agent unavailable" unless fallback
+      nil
     end
 
     def start(vm)
@@ -51,7 +73,7 @@ module Unspin
       raise "cannot start unspin-agent: #{result.stderr.strip}" unless result.success?
       port = Integer(result.stdout, 10)
       raise "invalid agent port" unless port.between?(1024, 0xffff_fffe)
-      {"port" => port, "cookie" => cookie}
+      {"port" => port, "cookie" => cookie, "exec" => true}
     ensure
       # The running image stays mapped. Do not leave stale executables in
       # /tmp or trust a guest pathname on the next bootstrap.

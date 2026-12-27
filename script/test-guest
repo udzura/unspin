@@ -19,6 +19,7 @@ if [ "$(uname -s)" = Darwin ]; then test/activity-monitor; fi
 test/diagnostics
 test/exec
 ruby test/agent_readback.rb
+ruby test/agent_request.rb
 test/agent
 ruby test/stats.rb
 test/stats
