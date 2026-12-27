@@ -237,7 +237,7 @@ Pipes receive complete tables, or one flushed JSON object per line with
 `--watch --json`. Ctrl+C stops the client and leaves the VM running.
 
 JSON includes the instance `name`, a `guest` object and the four sections from
-[`Session#memory_stats`](https://github.com/udzura/wardite-unkernel/blob/ae57a0996d08e38d328d16980fccf8cfdc291f83/README.md#inspect-vm-memory).
+[`Session#memory_stats`](https://github.com/udzura/wardite-unkernel/blob/475be35d3662392e63de3e21166c7679c3d8b8f6/README.md#inspect-vm-memory).
 Sizes are integer bytes. The table formats them in binary units.
 
 - `kernel` covers guest-visible linear memory, prepared and pending functions,
@@ -481,7 +481,7 @@ unspin halt
 Check `kwwasi.workers.last_exit` after a command completes. Apply Unfile
 changes with `unspin restart`. Snapshots and forks retain the setting.
 Run active WASI commands again after restoring a snapshot. See the
-[supported WASI profile](https://github.com/udzura/wardite-unkernel/blob/ae57a0996d08e38d328d16980fccf8cfdc291f83/README.md#run-a-wasi-command-inside-linux)
+[supported WASI profile](https://github.com/udzura/wardite-unkernel/blob/475be35d3662392e63de3e21166c7679c3d8b8f6/README.md#run-a-wasi-command-inside-linux)
 for supported calls and worker limits.
 
 ### Cache repeated WASI commands
