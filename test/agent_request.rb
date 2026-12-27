@@ -3,7 +3,7 @@
 # Exercise transport failures without depending on VM scheduling.
 require_relative "../lib/unspin/vm"
 require_relative "../lib/unspin/agent"
-require_relative "../vendor/packages/wardite-unkernel-0.4.1/lib/wardite/unkernel/tty"
+require_relative "../vendor/wardite-unkernel/lib/wardite/unkernel/tty"
 
 class Peer
   attr_reader :requests

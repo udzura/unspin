@@ -66,6 +66,10 @@ nor the running VM needs a separate CRuby install.
 The development build tracks both runtimes on `main`. See [spin.lock](spin.lock)
 for the exact commits used by setup. The package versions printed by
 `build/bin/unspin-vm --version` can stay the same across commits.
+After updating the lockfile, rerun `./script/setup`. It uses `spin tree --json`
+to point `vendor/wardite` and `vendor/wardite-unkernel` at the selected
+packages, even when older versions remain in `vendor/packages`. The packaged
+CLI embeds the selected Ruby sources and needs no local vendor directory.
 The next `unspin up` rebuilds the prepared kernel if the VM executable changed.
 
 ## Prepare the kernel
