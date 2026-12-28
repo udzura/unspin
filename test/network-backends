@@ -3,17 +3,23 @@
 
 require_relative "integration"
 require_relative "../lib/unspin/vm"
+require_relative "../lib/unspin/agent"
 
-# Exercise the pinned controller with the same VM and kwnet as this CLI.
-# The Unfile still rejects :restricted until name-based rules are enforced.
+# Use the VM, network helper and guest agent from the CLI under test.
+# The controller API is available before the Unfile exposes :restricted.
 vm = Unspin::VM::BINARY
 helper = Unspin::VM::KWNET
+agent = Unspin::Agent::BINARY
 unless File.identical?(CLI, Unspin::COMMAND)
   bin = File.expand_path("../libexec/bin", File.dirname(File.realpath(CLI)))
   vm = File.join(bin, "unspin-vm")
   helper = File.join(bin, "kwnet")
+  agent = File.expand_path("../guest/unspin-agent", bin)
 end
 
 kernel = run("prepare").lines.first.delete_prefix("Ready to boot with ").strip
-test = File.join(Unspin::ROOT, "vendor/wardite-unkernel/script/test-restricted")
-exec Unspin::VM.environment.merge("KWNET_PATH" => helper), RbConfig.ruby, test, vm, kernel, Unspin::VM::ALPINE
+env = Unspin::VM.environment.merge("KWNET_PATH" => helper, "UNSPIN_AGENT" => agent)
+%w[test-restricted test-network-relay].each do |name|
+  test = File.join(Unspin::ROOT, "vendor/wardite-unkernel/script", name)
+  system(env, RbConfig.ruby, test, vm, kernel, Unspin::VM::ALPINE, exception: true)
+end
