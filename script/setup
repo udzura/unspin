@@ -11,7 +11,7 @@ export SPINEL_WORKERS="${SPINEL_WORKERS:-2}"
 spin vendor
 spin tree --json | ruby script/link-packages.rb
 mkdir -p build
-echo "Building the Linux guest agent."
+echo "Building the Linux guest agent and CA directory."
 ./script/build-agent
 if pkg-config --exists 'slirp >= 4.9' 2>/dev/null; then
   ./script/build-network

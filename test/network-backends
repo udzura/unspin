@@ -22,3 +22,4 @@ env = Unspin::VM.environment.merge("KWNET_PATH" => helper, "UNSPIN_AGENT" => age
   test = File.join(Unspin::ROOT, "vendor/wardite-unkernel/script", name)
   system(env, RbConfig.ruby, test, vm, kernel, Unspin::VM::ALPINE, exception: true)
 end
+system(env, RbConfig.ruby, File.join(__dir__, "capath.rb"), vm, kernel, Unspin::VM::ALPINE, exception: true)

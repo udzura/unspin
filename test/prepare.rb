@@ -4,6 +4,7 @@ require "digest"
 require "fileutils"
 require "open3"
 require "tmpdir"
+require_relative "../lib/unspin/initrd"
 
 def prepare(cli, env = {}, success: true)
   out, err, status = Open3.capture3(env, cli, "prepare")
@@ -26,8 +27,29 @@ Dir.mktmpdir("unspin-prepare") do |dir|
   # Local fixtures preserve the real fetch, lock and verification paths.
   images = File.join(root, "lib/unspin/images.rb")
   source = File.read(images)
-  %w[unkernel.wasm alpine.erofs].each do |name|
-    source.sub!(/"#{Regexp.escape(name)}" => "[0-9a-f]{64}"/, %("#{name}" => "#{Digest::SHA256.hexdigest(name)}"))
+  layer = File.join(root, "build/guest/capath.cpio")
+  FileUtils.mkdir_p(File.dirname(layer))
+  archive = "070701".b.ljust(104, "\0")
+  File.binwrite(layer, archive)
+  # Cross the 127-byte section size boundary when appending a newc archive.
+  header = "\0asm\1\0\0\0\0\2\1x\0".b
+  initrd = "\x0funkernel.initrd070701\0\0".b
+  tail = "\0\2\1y".b
+  kernel = header + "\x18".b + initrd + tail
+  compiled = header + "\x80\x01".b + initrd + archive + tail
+  [kernel.sub("initrd", "absent"), kernel.sub("070701", "broken"), header + "\xff".b,
+   header + "\x28".b + initrd].each do |invalid|
+    begin
+      Unspin::Initrd.append(invalid, archive)
+    rescue RuntimeError
+      next
+    end
+    raise "accepted an incompatible initramfs"
+  end
+  source.sub!(/CAPATH_SHA256 = "[0-9a-f]{64}"/, %(CAPATH_SHA256 = "#{Digest::SHA256.hexdigest(archive)}"))
+  {"unkernel.wasm" => kernel, "alpine.erofs" => "alpine.erofs"}.each do |name, data|
+    File.binwrite(File.join(dir, name), data)
+    source.sub!(/"#{Regexp.escape(name)}" => "[0-9a-f]{64}"/, %("#{name}" => "#{Digest::SHA256.hexdigest(data)}"))
   end
   File.write(images, source)
   File.write("#{dir}/curl", <<~'SH')
@@ -37,7 +59,8 @@ Dir.mktmpdir("unspin-prepare") do |dir|
     name=${3##*/}
     echo "$name" >> "$UNSPIN_HOME/fetches"
     if [ -n "${OFFLINE:-}" ]; then exit 1; fi
-    printf %s "${CORRUPT:-}$name" > "$2"
+    printf %s "${CORRUPT:-}" > "$2"
+    cat "$(dirname "$0")/$name" >> "$2"
   SH
   File.chmod(0o755, "#{dir}/curl")
   File.write(binary, <<~'SH')
@@ -55,8 +78,13 @@ Dir.mktmpdir("unspin-prepare") do |dir|
     hint = prepare(cli, {}, success: false).last.strip
     raise "missing setup hint" unless hint.end_with?("Run ./script/setup in #{File.realpath(root)}")
     File.chmod(0o755, binary)
+    File.binwrite(layer, "corrupt")
+    raise "accepted corrupted CA layer" unless prepare(cli, {}, success: false).last.include?("capath.cpio")
+    File.binwrite(layer, archive)
     paths = 2.times.map { Thread.new { prepare(cli).first } }.map(&:value)
     wmir = paths.first
+    raise "wrong initramfs" unless File.binread(wmir) == compiled
+    raise "modified download" unless File.binread(Dir["#{home}/images/*/unkernel.wasm"].fetch(0)) == kernel
     raise "duplicate compilation or wrong default" unless paths.uniq.size == 1 && File.read("#{wmir}.calls") == "65536 16\n"
     raise "unexpected state" if File.exist?(".unspin") || File.exist?("#{root}/build/images")
     raise "duplicate downloads" unless File.readlines("#{home}/fetches").size == 2
@@ -70,15 +98,24 @@ Dir.mktmpdir("unspin-prepare") do |dir|
     raise "repair failed" unless File.read(alpine) == "alpine.erofs"
     File.open(binary, "a") { |file| file.puts "# new VM" }
     prepare(cli, {"FAIL_PREPARE" => "1"}, success: false)
-    raise "lost previous image" unless File.read(wmir) == "unkernel.wasm"
+    raise "lost previous image" unless File.binread(wmir) == compiled
     fresh = prepare(cli, {"SPINEL_GC_HEADROOM_KB" => "4096", "SPINEL_GC_FULL_INTERVAL" => "0"}).first
     raise "stale VM" if fresh == wmir
     raise "ignored user override" unless File.readlines("#{fresh}.calls").last == "4096 0\n"
     File.write(fresh, "stale")
     prepare(cli)
-    raise "unrepaired kernel" unless File.read(fresh) == "unkernel.wasm"
+    raise "unrepaired kernel" unless File.binread(fresh) == compiled
     File.link("#{fresh}.sha256", "other-file")
     raise "unsafe stamp" unless prepare(cli, {}, success: false).last.include?("invalid kernel stamp")
+
+    # A guest layer revision must not reuse an old compiled kernel even
+    # when neither the upstream images nor the compiler has changed.
+    updated = archive + "more"
+    File.binwrite(layer, updated)
+    File.write(images, source.sub(Digest::SHA256.hexdigest(archive), Digest::SHA256.hexdigest(updated)))
+    replacement = prepare(cli, {"OFFLINE" => "1"}).first
+    raise "reused stale CA directory" if replacement == fresh
+    raise "missing new archive" unless File.binread(replacement).end_with?(updated + tail)
 
     # Capture the actual launch environment without starting a guest.
     File.write(File.join(root, "lib/unspin/server.rb"), <<~'RUBY')

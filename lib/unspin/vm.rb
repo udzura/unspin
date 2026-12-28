@@ -25,6 +25,7 @@ module Unspin
       BINARY = File.join(ROOT, "build/bin/unspin-vm")
       KWNET = File.join(ROOT, "vendor/wardite-unkernel/build/kwnet")
     end
+    CAPATH = File.join(ROOT, BUNDLED ? "guest" : "build/guest", "capath.cpio")
     WASM = File.join(Images::DIRECTORY, "unkernel.wasm")
     ALPINE = File.join(Images::DIRECTORY, "alpine.erofs")
 
@@ -80,8 +81,29 @@ module Unspin
 
     def self.cache_path
       # Different VM builds must not replace each other's mapped kernels.
-      key = Digest::SHA256.hexdigest(Digest::SHA256.file(BINARY).hexdigest + Images::SHA256.fetch("unkernel.wasm"))
+      key = Digest::SHA256.hexdigest(Digest::SHA256.file(BINARY).hexdigest +
+                                     Images::SHA256.fetch("unkernel.wasm") + Images::CAPATH_SHA256)
       File.join(Images::HOME, "cache", key, "unkernel.wmir")
+    end
+
+    def self.capath_archive
+      bytes = File.binread(CAPATH) if File.file?(CAPATH) && !File.symlink?(CAPATH)
+      return bytes if bytes && Digest::SHA256.hexdigest(bytes) == Images::CAPATH_SHA256
+      raise "missing or invalid capath.cpio. Reinstall unspin or run script/build-agent"
+    end
+
+    def self.compile_kernel(path)
+      require_relative "initrd"
+      overlay = capath_archive
+      Tempfile.create(["unkernel", ".wasm"], File.dirname(path)) do |file|
+        file.binmode
+        file.write(Initrd.append(File.binread(WASM), overlay))
+        file.close
+        pid = Process.spawn(environment, BINARY, "--compile-wmir", file.path, path,
+                            in: File::NULL, out: STDERR)
+        _, status = Process.wait2(pid)
+        raise "failed to prepare unkernel.wmir (#{status}). Retry unspin prepare" unless status.success?
+      end
     end
 
     def self.prepare(&progress)
@@ -99,10 +121,7 @@ module Unspin
           raise "invalid kernel stamp" unless stamp.stat.file? && stamp.stat.nlink == 1
           return path if Images.valid?(path, stamp.read.strip)
           yield "Preparing unkernel.wmir..."
-          pid = Process.spawn(environment, BINARY, "--compile-wmir", WASM, path,
-                              in: File::NULL, out: STDERR)
-          _, status = Process.wait2(pid)
-          raise "failed to prepare unkernel.wmir (#{status}). Retry unspin prepare" unless status.success?
+          compile_kernel(path)
           stamp.rewind
           stamp.truncate(0)
           stamp.puts(Digest::SHA256.file(path).hexdigest)

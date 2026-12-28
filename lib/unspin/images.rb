@@ -12,6 +12,7 @@ module Unspin
       "unkernel.wasm" => "462be42ae29e3b0797dbb49fd55bf1a092d8b7f31c4dcd781c42038edd52d61b",
       "alpine.erofs" => "562fe5903b78ff621cb06ba89c16a07a62eb951fbbad3a2873975a09541c28bc"
     }.freeze
+    CAPATH_SHA256 = "c0e6d53a3ce83dfca7ca43812f04a73e5b1951a7c1e8518162dd9410adc6e361"
     HOME = File.expand_path(ENV.fetch("UNSPIN_HOME") { File.join(Dir.home, ".unspin") })
     DIRECTORY = File.join(HOME, "images", RELEASE)
 
