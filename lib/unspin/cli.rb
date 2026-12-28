@@ -17,7 +17,8 @@ module Unspin
                           Install for both agents here or use --global for your home directory
         validate [--template NAME]    Check the Unfile or a specific template
         prepare         Fetch Alpine and prepare its kernel without starting a VM
-        up [--template NAME] [--name NAME] [--quiet]    Start an instance
+        up [--template NAME] [--name NAME] [--quiet] [--fast-provision]
+                          Start an instance. Reuse provisioned state for a new VM with --fast-provision
         restart [--quiet]   Reload the Unfile and reboot, preserving the disk
         snapshot NAME   Save the running VM and keep it running
         snapshots [--long | --json]   List shared snapshots
@@ -59,6 +60,10 @@ module Unspin
       return ports(args) if command == "ports"
       return stats(args) if command == "stats"
       return memory_inspect(args) if command == "memory-inspect"
+      if command == "up" && (index = args.index("--fast-provision"))
+        args.delete_at(index)
+        fast = true
+      end
       quiet = %w[up restart].include?(command) && args.first == "--quiet"
       force = command == "destroy" && args.first == "--force"
       host_log = command == "logs" && args.first == "--host"
@@ -95,6 +100,7 @@ module Unspin
         require_relative "server"
         return Server.new.run
       when "up", "restart"
+        return fast_provision(quiet) if fast
         if command == "restart" && @instance.name != "default" && !@instance.metadata
           raise ArgumentError, "unknown instance #{@instance.name}. Use up --name to create it"
         end
@@ -144,11 +150,15 @@ module Unspin
       @instance = Instance.new(name || "default")
     end
 
-    def instance_config(provision: false)
-      info = @instance.metadata
+    def check_template(info)
       if info && @template && info["template"] != @template
         raise ArgumentError, "#{@instance.name} already uses template #{info['template']}"
       end
+    end
+
+    def instance_config(provision: false)
+      info = @instance.metadata
+      check_template(info)
       template = @template || (info && info["template"]) || "default"
       if !provision && info && info["boot"]
         boot = info.fetch("boot")
@@ -338,10 +348,49 @@ module Unspin
       log = BootLog.new(STDERR)
       result = SnapshotBuilder.new(config) { |line| log.write(line) }.build(name)
       log.draw
-      STDOUT.write(result.fetch("stdout"))
-      STDERR.write(result.fetch("stderr"))
+      print_provision(result)
       puts "saved #{name}" if result.fetch("code").zero?
       result.fetch("code")
+    end
+
+    def print_provision(result)
+      STDOUT.write(result.fetch("stdout"))
+      STDERR.write(result.fetch("stderr"))
+    end
+
+    def fast_provision(quiet)
+      require_relative "provision_cache"
+      if (info = @instance.metadata)
+        check_template(info)
+        if (socket = @instance.connect)
+          return request(socket, "status", {}, quiet: quiet)
+        end
+        raise ArgumentError, "instance #{@instance.name} is stopped. Use unspin up --name #{@instance.name} " \
+                             "to keep its disk or choose a new --name for --fast-provision"
+      end
+      @instance.check_unused!
+      template = @template || "default"
+      config = Unspin.read_config(template).merge("template" => template, "quiet" => quiet)
+      VM.check_build
+      VM.check_network if Network.nic?(config.fetch("network"))
+      ENV.update(VM.environment(gc_full_interval: config.fetch("gc_full_interval")))
+      log = BootLog.new(STDERR) unless quiet
+      cache = ProvisionCache.new(config) { |line| log&.write(line) }
+      cache.with_snapshot do |path, source, message, build|
+        log&.draw
+        print_provision(build) if build && !quiet
+        # Restore even on a miss. Only the destination may bind host ports.
+        settings = Config.from_settings(source, config.fetch("forwards")).settings
+        settings["cache_status"] = message
+        source["from"] = "cache/#{File.basename(path)[0, 12]}"
+        start_new_from_snapshot(path, source, settings, quiet: quiet)
+      end
+    rescue ProvisionCache::BuildFailed => error
+      log&.draw
+      print_provision(error.result)
+      error.result.fetch("code")
+    ensure
+      socket&.close
     end
 
     def snapshot_command(command, args)

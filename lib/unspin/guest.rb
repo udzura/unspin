@@ -108,7 +108,7 @@ module Unspin
             share: @config["share"], share_target: @config["share_target"],
             net: Network.nic?(@config.fetch("network")), forwards: ports,
             kwnet_path: BUNDLED ? VM::KWNET : nil,
-            console_io: slave, log: STDERR, timeout: 180
+            console_io: slave, log: $stderr, timeout: 180
           )
         end
       ensure

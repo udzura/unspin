@@ -40,4 +40,5 @@ test/snapshot
 test/fork
 test/named-fork
 test/provision-snapshot
+test/fast-provision
 test/live-command

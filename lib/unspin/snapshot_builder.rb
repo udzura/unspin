@@ -32,7 +32,7 @@ module Unspin
       terminate = Signal.trap("TERM") { Thread.main.raise Interrupt }
       Dir.mktmpdir(".provision-", directory) do |dir|
         staged = File.join(dir, "snapshot")
-        result = capture(dir, staged)
+        result = with_diagnostics(dir) { capture(dir, staged) }
         yield staged if result.fetch("code").zero?
         result
       end
@@ -45,6 +45,25 @@ module Unspin
 
     def check_unused(target)
       raise Errno::EEXIST, target if File.exist?(target) || File.symlink?(target)
+    end
+
+    # The foreground builder has no persistent host log. In quiet mode
+    # buffer VM diagnostics in its private directory until shutdown.
+    def with_diagnostics(dir)
+      return yield unless @config["quiet"]
+      File.open(File.join(dir, "host.log"), "w+x", 0o600) do |file|
+        original = $stderr
+        begin
+          $stderr = file
+          result = yield
+        ensure
+          $stderr = original
+          unless result && result.fetch("code").zero?
+            file.rewind
+            IO.copy_stream(file, original)
+          end
+        end
+      end
     end
 
     def capture(dir, staged)

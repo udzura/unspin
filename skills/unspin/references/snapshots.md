@@ -13,6 +13,24 @@ Pause jobs with external side effects before duplicating them. Legacy
 saves without origin metadata can evaluate the matching Unfile on the
 host. RAM and disk contents under `.unspin/snapshots/` can include secrets.
 
+## Reuse provisioning automatically
+
+Check `unspin --help` for `--fast-provision`. With a trusted template and
+unused instance names, use `unspin up --fast-provision --template web --name web-a`
+and repeat with `--name web-b`. A miss builds a private snapshot. Both
+instances resume the same guest state with independent disks and current
+port rules. Use automatic ports for parallel workers. Check `unspin logs
+--target web-b` and `unspin ps --json` for a hit and a `cache/` source.
+An invalid entry fails startup. The store under `.unspin/provision-cache/`
+is independent of named saves and can contain secrets or live processes.
+
+Use `vm.provision_cache.inputs = ["Gemfile.lock"]` for indirect file
+dependencies. Sharing the directory alone does not track changes. Use
+ordinary `up` with a new name for a fresh run when remote dependencies or
+environment changes are untracked. A stopped fast instance uses ordinary
+`up` with its saved settings and skips provisioning. RAM-only state is lost
+at shutdown, including the initial setup if `persistent = false`.
+
 ## Build from provisioners alone
 
 If a trusted template already performs all setup, use

@@ -1,0 +1,137 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+require "socket"
+require "timeout"
+require_relative "integration"
+
+CACHE = ".unspin/provision-cache/v1"
+
+def entries
+  Dir.children(CACHE).reject { |file| file.end_with?(".lock") }
+end
+
+def echo(port)
+  Timeout.timeout(10) do
+    TCPSocket.open("127.0.0.1", port) do |socket|
+      socket.puts "test"
+      raise "listener did not resume" unless socket.gets == "test\n"
+    end
+  end
+end
+
+in_project do
+  [%w[up --fast-provision --fast-provision], %w[restart --fast-provision],
+   %w[provision --fast-provision], %w[up --fast-provision extra]].each do |args|
+    run(*args, success: false)
+  end
+  raise "created state for invalid arguments" if File.exist?(".unspin")
+  File.write("Unfile", 'Unspin.configure { |c| c.vm.provision :shell, inline: "echo failed; exit 17" }')
+  out, err, status = Open3.capture3(CLI, "up", "--quiet", "--fast-provision")
+  raise "#{status}: #{out}#{err}" unless status.exitstatus == 17 && out == "failed\n" && err.include?("Provisioner 1 failed")
+  raise "published a failure" unless entries.empty? && run("ps", "--json").strip == "[]"
+
+  File.write("Unfile", <<~'RUBY')
+    Unspin.configure do |c|
+      c.vm.persistent = false
+      c.vm.provision :shell, inline: "echo built; echo once >> /dev/shm/count"
+    end
+  RUBY
+  first = run("up", "--fast-provision")
+  raise first unless first.include?("built\n") && first.include?("Provision cache miss")
+  raise "diskless" if File.exist?(".unspin/data.ext4")
+  run "exec", "test", "!", "-e", "/sys/class/net/eth0"
+  run "snapshot", "manual"
+  raise "unexpected named snapshot" unless run("snapshots").strip == "manual"
+  run "halt"
+  run "up", "--quiet"
+  run "exec", "test", "!", "-e", "/dev/shm/count"
+  run "destroy", "--force"
+  second = run("up", "--fast-provision")
+  raise second unless second.include?("Provision cache hit") && !second.include?("built\n")
+  raise "unexpected replay" unless run("exec", "cat", "/dev/shm/count") == "once\n"
+  run "halt"
+  File.truncate(File.join(CACHE, entries.fetch(0), "memory.bin"), 0)
+  error = run("up", "--fast-provision", "--name", "broken", success: false)
+  raise error unless error.include?("invalid provision cache") && error.include?("checksum")
+  raise "corruption started a VM" if run("ps", "--json").include?("broken")
+  raise "lost manual snapshot" unless run("snapshots").strip == "manual"
+end
+
+in_project do
+  Dir.mkdir("shared")
+  File.write("shared/deps.lock", "initial\n")
+  unfile = <<~'RUBY'
+    File.open("reads", "a") { |file| file.puts "read" }
+    Unspin.configure do |c|
+      c.vm.template :web do |vm|
+        vm.name = "fast-web"
+        vm.network :enabled
+        vm.forward guest: 9000, host: ENV["UNSPIN_TEST_HOST_PORT"] ? Integer(ENV["UNSPIN_TEST_HOST_PORT"]) : :auto
+        vm.share "shared"
+        vm.provision_cache.inputs = ["shared/deps.lock"]
+        vm.provision :shell, inline: <<~SH
+          cat /mnt/host/deps.lock > /home/user/version
+          echo once >> /home/user/count
+          cat /proc/sys/kernel/random/boot_id > /dev/shm/origin
+          nc -lk -p 9000 -e /bin/cat </dev/null >/dev/null 2>&1 &
+        SH
+      end
+    end
+  RUBY
+  File.write("Unfile", unfile)
+  port = TCPServer.open("127.0.0.1", 0) { |s| s.local_address.ip_port }
+  begin
+    # The clients request different host bindings but share one build.
+    workers = %w[a b].map do |name|
+      Thread.new do
+        env = {"UNSPIN_VM" => name, "UNSPIN_TEST_HOST_PORT" => name == "a" ? port.to_s : nil}
+        out, err, status = Open3.capture3(env, CLI, "up", "--quiet", "--template", "web", "--fast-provision")
+        raise "#{name}: #{status}: #{out}#{err}" unless status.success? && out.empty? && err.empty?
+      end
+    end
+    workers.each(&:value)
+    raise "evaluated twice per worker" unless File.readlines("reads").size == 2
+    messages = %w[a b].map { |id| run("logs", "--target", id)[/Provision cache (hit|miss)/, 1] }
+    raise messages.inspect unless messages.sort == %w[hit miss]
+    raise "cache visibility" unless entries.size == 1 && run("snapshots").empty?
+    rows = JSON.parse(run("ps", "--json"))
+    raise rows.inspect unless rows.map { |row| row["from"] }.uniq == ["cache/#{entries.first[0, 12]}"]
+    ports = rows.map { |row| row["ports"].fetch(0).first }
+    raise ports.inspect unless ports.first == port && ports.uniq.size == 2
+    ports.each { |host| echo(host) }
+    _, error, status = Open3.capture3({"UNSPIN_TEST_HOST_PORT" => port.to_s}, CLI, "up", "--fast-provision",
+                                      "--template", "web", "--name", "conflict", "--quiet")
+    raise error if status.success? || !error.include?("127.0.0.1:#{port}")
+    raise "published failed restore" if run("ps", "--json").include?("conflict")
+    raise "failed restore replaced cache" unless entries.size == 1
+    echo(port)
+    read = %w[cat /home/user/version /home/user/count /dev/shm/origin]
+    initial = run("exec", "--target", "a", *read)
+    raise initial unless initial.start_with?("initial\nonce\n") && run("exec", "--target", "b", *read) == initial
+    run "sudo", "--target", "a", "sh", "-ec", "echo changed >/home/user/version; echo changed >/dev/shm/origin"
+    raise "shared disk or RAM" unless run("exec", "--target", "b", *read) == initial
+
+    File.write("Unfile", 'raise "must not rebuild an existing guest"')
+    raise "missing status" unless run("up", "--name", "a", "--fast-provision").include?("running: fast-web")
+    run "up", "--name", "a", "--template", "other", "--fast-provision", success: false
+    run "halt", "--target", "a"
+    error = run("up", "--fast-provision", "--name", "a", success: false)
+    raise error unless error.include?("unspin up --name a") && error.include?("new --name")
+    File.rename(CACHE, "set-aside")
+    run "up", "--name", "a", "--quiet"
+    raise "cold boot lost disk or replayed scripts" unless
+      run("exec", "--target", "a", "cat", "/home/user/version", "/home/user/count") == "changed\nonce\n"
+    raise "sibling depends on cache" unless run("exec", "--target", "b", *read) == initial
+    File.rename("set-aside", CACHE)
+    File.write("Unfile", unfile)
+    File.write("shared/deps.lock", "updated\n")
+    run "up", "--template", "web", "--fast-provision", "--name", "c", "--quiet"
+    raise "unexpected key" unless entries.size == 2 && run("logs", "--target", "c").include?("changed: inputs")
+    raise "stale input" unless run("exec", "--target", "c", "cat", "/home/user/version") == "updated\n"
+  ensure
+    %w[a b c conflict].each { |id| run "halt", "--target", id }
+  end
+end
+puts "Fast provisioning, concurrent restore, forwards, shares, invalidation and independent cold boot OK"

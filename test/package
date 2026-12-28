@@ -13,6 +13,8 @@ ln -s "../installed package/bin/unspin" "$project/bin/unspin"
 chmod -R a-w "$project/installed package"
 cd "$project/demo"
 cleanup() {
+  unspin halt --target fast-a || return
+  unspin halt --target fast-b || return
   unspin halt || return
   chmod -R u+w "$project/installed package"
   rm -rf "$project"
@@ -45,6 +47,14 @@ unspin validate
 unspin provision --snapshot seed
 test "$(unspin snapshots)" = seed
 test "$(unspin ps --json)" = '[]'
+for name in fast-a fast-b; do
+  unspin up --fast-provision --quiet --name "$name"
+  test "$(unspin exec --target "$name" cat /home/user/welcome.txt)" = 'Hello from vsock!'
+  unspin halt --target "$name"
+done
+unspin logs --target fast-a | grep -q 'Provision cache miss'
+unspin logs --target fast-b | grep -q 'Provision cache hit'
+test "$(unspin snapshots)" = seed
 unspin up --quiet
 test "$(unspin exec hostname)" = alpine-demo
 unspin stats --json | grep -q '"interfaces":0'

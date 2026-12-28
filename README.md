@@ -280,6 +280,50 @@ keeps the total and returns `null` for available, used and percent. A guest
 command failure, a five-second timeout or a missing total gives `guest: null`
 and leaves the host and runtime sections available.
 
+## Reuse provisioning on new instances
+
+Run `unspin up --fast-provision` in a trusted project to start a fresh
+instance from the project's provision cache. With the `rails` template
+above, use two unused names.
+
+```sh
+unspin up --fast-provision --template rails --name fast-a
+unspin up --fast-provision --template rails --name fast-b --quiet
+unspin logs --target fast-b
+unspin exec --target fast-b -- cat /home/user/marker
+unspin ps --json
+unspin halt --target fast-a
+unspin halt --target fast-b
+```
+
+- On a miss, a temporary VM runs the scripts once, syncs, saves and exits.
+  Even this first launch restores the verified save into a new instance.
+  Later launches with matching inputs skip the build. Concurrent launches
+  for one key share the build. A first launch also pays the restore cost.
+- The builder opens no forwarded ports. Each destination uses the current
+  template's fixed or automatic bindings. Choose `host: :auto` for parallel
+  services. Each VM owns its writable disk and RAM. The `from` field in
+  `ps --json` identifies the source as `cache/<prefix>`. Check `logs` for
+  a hit or miss and the inputs that changed. Invalid saves fail startup.
+- A running name reports status. For a stopped instance, use ordinary
+  `unspin up --name fast-a` to keep its disk or choose an unused name
+  for another fast launch. Like a named fork, an instance created this
+  way keeps its boot settings and skips provisioning on subsequent cold
+  boots. With `persistent = false`, stopping loses all RAM-only changes.
+- The key covers the VM and images, template, hostname, device and runtime
+  settings, network policies, and the ordered scripts and their users.
+  Declare indirect file dependencies inside the template, for example
+  `vm.provision_cache.inputs = ["Gemfile.lock", "setup/version"]`.
+  File contents and paths count. Share files separately if the guest
+  needs them. Unspin cannot infer arbitrary environment changes, shared
+  directory contents or remote updates. Use ordinary `up` with a fresh
+  name if provisioning must run again.
+
+Keep `.unspin/provision-cache/v1/` private. It is separate from named
+snapshots and the prepared kernel. RAM and disks can contain secrets
+and resume live jobs. Avoid reuse for builds with credentials or work
+that cannot safely be duplicated. Only use trusted local cache entries.
+
 ## Provision a snapshot without a running instance
 
 Use a trusted Unfile and an unused snapshot name. For example, with the
