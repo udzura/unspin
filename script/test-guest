@@ -13,6 +13,7 @@ test/install-skill
 test/lifecycle
 test/network
 test/network-backends
+test/restricted-network
 test/share
 test/copy
 test/forward

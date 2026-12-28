@@ -13,7 +13,8 @@ module Unspin
   class Guest
     attr_reader :vm, :serial, :pending, :agent, :vm_pid
 
-    def initialize(config, &progress)
+    def initialize(config, builder: false, &progress)
+      @builder = builder
       @config = config
       @progress = progress
       @agent = Agent.new
@@ -40,7 +41,7 @@ module Unspin
     def snapshot(path)
       metadata = Snapshots.metadata(@config, @pending)
       metadata["agent"] = @agent.snapshot
-      @vm.snapshot(path, metadata: metadata)
+      @vm.snapshot(path, metadata: metadata, resume_network: !@builder)
     end
 
     def shutdown
@@ -82,6 +83,8 @@ module Unspin
     private
 
     def boot(kernel, disk, restore: nil, forwards: @config.fetch("forwards"))
+      phase = @builder && !restore ? "setup" : "runtime"
+      network = VM.network_options(@config, phase: phase)
       @serial, slave = UNIXSocket.pair
       @pending = "".b
       # Unkernel.boot waits for the first prompt. Drain the serial port as it
@@ -106,8 +109,7 @@ module Unspin
             idle_gc: @config.fetch("idle_gc"),
             data: disk, restore: restore,
             share: @config["share"], share_target: @config["share_target"],
-            net: Network.nic?(@config.fetch("network")), forwards: ports,
-            kwnet_path: BUNDLED ? VM::KWNET : nil,
+            **network, forwards: ports,
             console_io: slave, log: $stderr, timeout: 180
           )
         end

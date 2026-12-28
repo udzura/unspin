@@ -30,7 +30,7 @@ module Unspin
         file.puts "  config.vm.name = #{@settings.fetch('name').dump}"
         file.puts "  config.vm.image = #{@settings.fetch('image').dump}"
         file.puts "  config.vm.persistent = #{@settings.fetch('persistent')}"
-        file.puts "  config.vm.network :#{Network.saved_mode(@settings.fetch('network'))}"
+        write_network(file)
         file.puts "  config.vm.gc_full_interval = #{@settings.fetch('gc_full_interval')}"
         file.puts "  config.vm.idle_gc = #{@settings.fetch('idle_gc')}"
         file.puts "  config.vm.kwemu_jit = #{@settings.fetch('kwemu_jit')}"
@@ -44,6 +44,23 @@ module Unspin
         end
         file.puts "end"
       end
+    end
+
+    private
+
+    def write_network(file)
+      mode = Network.saved_mode(@settings.fetch("network"))
+      return file.puts("  config.vm.network :#{mode}") unless mode == :restricted
+
+      policy = @settings.fetch("network_policies").fetch("runtime")
+      file.puts "  config.vm.network :restricted do |net|"
+      file.puts "    net.via :#{policy.fetch('via')}"
+      %w[allow deny].each do |rule|
+        policy.fetch(rule).each do |host, port|
+          file.puts "    net.#{rule} #{host.dump}, port: #{port}"
+        end
+      end
+      file.puts "  end"
     end
   end
 end

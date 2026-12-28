@@ -56,7 +56,11 @@ module Unspin
     end
 
     def self.settings(config)
-      SETTINGS.to_h { |key| [key, config.fetch(key)] }.merge("images" => Images::SHA256)
+      saved = SETTINGS.to_h { |key| [key, config.fetch(key)] }.merge("images" => Images::SHA256)
+      if Network.saved_mode(saved.fetch("network")) == :restricted
+        saved["network_policies"] = {"runtime" => config.fetch("network_policies").fetch("runtime")}
+      end
+      saved
     end
 
     def self.metadata(config, console)
@@ -99,6 +103,14 @@ module Unspin
       saved["network"] = Network.normalize(saved.fetch("network"))
       state.metadata.fetch("console").unpack1("m0")
       origin = state.metadata["origin"]
+      restricted = Network.saved_mode(saved["network"]) == :restricted
+      if restricted
+        unless origin && state.services["network_relay"].is_a?(Hash)
+          raise "missing restricted network snapshot state"
+        end
+      elsif state.services.key?("network_relay")
+        raise "unexpected restricted network snapshot state"
+      end
       if origin
         template = Unspin.identifier(origin.fetch("template"), "template")
         Unspin.identifier(origin.fetch("source"), "instance")
@@ -117,6 +129,7 @@ module Unspin
       raise "snapshot does not match settings or images" unless saved == expected
       devices = {"guest" => config["image"], "data" => config["persistent"],
                  "net" => Network.nic?(config.fetch("network")).to_s}
+      devices["network_relay"] = 1 if restricted
       devices["share"] = [config["share"], config["share_target"]] if config["share"]
       raise "snapshot device mismatch" unless state.devices == devices
       state.verify!

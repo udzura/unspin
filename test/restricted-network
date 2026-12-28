@@ -1,0 +1,171 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+require "socket"
+require "timeout"
+require_relative "integration"
+
+$stdout.sync = true
+
+# Exercise the real CLI without depending on an external DNS server.
+# test/network-backends covers payloads with local TCP origins.
+TEMPLATE = <<~'RUBY'
+  Unspin.configure do |vm|
+    vm.persistent = false
+    vm.network :restricted do |net|
+      net.via :slirp
+      net.allow "api.test", port: 443
+      net.on_setup do |setup|
+        setup.via :vsock
+        setup.deny "api.test", port: 443
+        setup.allow "build.test", port: 8080
+        setup.allow "shared.test", port: 8443
+        setup.allow "blocked.test", port: 443
+      end
+      net.allow "shared.test", port: 443
+      net.deny "blocked.test", port: 443
+    end
+    vm.provision :shell, inline: <<~'SH'
+      nslookup shared.test
+      if nslookup blocked.test; then exit 1; fi
+      if nslookup build.test; then
+        if nslookup api.test; then exit 1; fi
+        netstat -lnut | grep -F '10.0.2.32:8080 '
+        netstat -lnut | grep -F '10.0.2.33:443 '
+        netstat -lnut | grep -F '10.0.2.33:8443 '
+        echo setup > /dev/shm/phase
+      else
+        nslookup api.test
+        echo runtime > /dev/shm/phase
+      fi
+      cat /proc/sys/kernel/random/boot_id > /dev/shm/id
+    SH
+  end
+RUBY
+
+def runtime(name, via, phase: "setup")
+  run "exec", "--target", name, "sh", "-ec", <<~SH
+    test "$(cat /dev/shm/phase)" = #{phase}
+    nslookup api.test >/dev/null
+    nslookup shared.test >/dev/null
+    if nslookup blocked.test >/dev/null 2>&1 || nslookup build.test >/dev/null 2>&1; then exit 1; fi
+    if netstat -lnut | grep -Eq ':(8080|8443) '; then exit 1; fi
+    if ip -4 addr show dev lo | grep -q 'inet 10.0.2.'; then
+      test #{via} = vsock
+    else
+      test #{via} = slirp
+    fi
+    if test #{phase} = setup; then
+      nslookup shared.test | grep -Fq '10.0.2.33'
+      if nc -n -z -w 3 10.0.2.32 8080; then exit 1; fi
+      if nc -n -z -w 3 10.0.2.33 8443; then exit 1; fi
+    fi
+    cat /dev/shm/id
+  SH
+end
+
+def guest(name)
+  yield
+ensure
+  run "halt", "--target", name
+end
+
+in_project do
+  File.write("Unfile", TEMPLATE)
+  run "validate"
+  guest("default") do
+    run "up", "--quiet"
+    runtime("default", :slirp, phase: "runtime")
+    run "provision"
+    runtime("default", :slirp, phase: "runtime")
+  end
+  puts "Ordinary up and provision retain runtime permissions"
+
+  ids = %w[first second changed].map do |name|
+    if name == "changed"
+      File.write("Unfile", TEMPLATE.sub('setup.via :vsock', "setup.via :vsock\n      setup.allow 'z.test', port: 80"))
+    end
+    guest(name) do
+      run "up", "--fast-provision", "--name", name, "--quiet"
+      status = run("logs", "--target", name)
+      expected = {"first" => "miss", "second" => "hit", "changed" => "miss (changed: network)"}
+      raise status unless status.include?("Provision cache #{expected.fetch(name)}")
+      runtime(name, :slirp)
+    end
+  end
+  raise "cache reused wrong build" unless ids[0] == ids[1] && ids[0] != ids[2]
+  File.write("Unfile", 'raise "detached restart must use saved settings"')
+  guest("first") do
+    run "up", "--name", "first", "--quiet"
+    run "exec", "--target", "first", "nslookup", "api.test"
+    run "exec", "--target", "first", "nslookup", "build.test", success: false
+  end
+  puts "Fast provision miss, hit, changed setup and detached cold boot OK"
+end
+
+in_project do
+  # The setup block inherits the top-level transport as well as the rules.
+  File.write("Unfile", TEMPLATE.sub("net.via :slirp", "net.via :vsock").sub("setup.via :vsock", ""))
+  run "provision", "--snapshot", "seed"
+  path = ".unspin/snapshots/seed/manifest.json"
+  manifest = JSON.parse(File.read(path))
+  policies = manifest.fetch("metadata").fetch("settings").fetch("network_policies")
+  raise "saved setup permissions" unless policies.keys == ["runtime"] && !policies.to_s.include?("build.test")
+  File.write("Unfile", 'raise "must restore from snapshot metadata"')
+  guest("child") do
+    run "fork", "seed", "--name", "child"
+    runtime("child", :vsock)
+    run "snapshot", "again", "--target", "child"
+    runtime("child", :vsock)
+    run "restore", "again", "--target", "child"
+    runtime("child", :vsock)
+    # Reject an incompatible device or missing policy before stopping the target.
+    manifest.fetch("devices").delete("network_relay")
+    File.write(path, JSON.generate(manifest))
+    error = run("restore", "seed", "--target", "child", success: false)
+    raise error unless error.include?("device mismatch")
+    manifest["devices"]["network_relay"] = 1
+    policies.delete("runtime")
+    File.write(path, JSON.generate(manifest))
+    error = run("restore", "seed", "--target", "child", success: false)
+    raise error unless error.include?("runtime network policy")
+    runtime("child", :vsock)
+  end
+  begin
+    run "fork", "again", "standalone"
+    Dir.chdir("standalone") do
+      file = File.read("Unfile")
+      raise file unless file.include?("net.via :vsock") && file.include?('net.deny "blocked.test"') &&
+                        !file.include?("build.test") && !file.include?("on_setup")
+      run "validate"
+      run "restart", "--quiet"
+      run "exec", "nslookup", "api.test"
+      run "exec", "nslookup", "build.test", success: false
+    end
+  ensure
+    Dir.chdir("standalone") { run "halt" } if File.directory?("standalone")
+  end
+  puts "Provisioned save, named fork, live capture, restore and standalone Unfile OK"
+end
+
+in_project do
+  File.write("Unfile", <<~'RUBY')
+    Unspin.configure do |vm|
+      vm.persistent = false
+      vm.network :restricted
+      vm.forward guest: 9000, host: :auto
+      vm.provision :shell, inline: "nc -lk -p 9000 -e /bin/cat </dev/null >/dev/null 2>&1 &"
+    end
+  RUBY
+  run "up", "--fast-provision", "--quiet"
+  run "exec", "nslookup", "unknown.test", success: false
+  port = JSON.parse(run("ps", "--json")).first.fetch("ports").first.first
+  Timeout.timeout(10) do
+    TCPSocket.open("127.0.0.1", port) do |socket|
+      socket.puts "forwarded"
+      raise "lost inbound connection" unless socket.gets == "forwarded\n"
+    end
+  end
+end
+puts "Empty restricted policy with inbound TCP forwarding OK"

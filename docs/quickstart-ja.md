@@ -423,13 +423,48 @@ unspin sudo -i sh -eu < setup.sh
 `network :disabled` または指定の省略に変更し、`unspin validate` で確認する。
 既存の snapshot と fork は保存済みの設定を引き継ぐ。元の Unfile を必要とする
 古い snapshot は、復元前にその Unfile も更新する。
-`:enabled` はブロックを受け取れる。NIC 名と MTU の変更、通信先を制限する
-`:restricted` は未対応で、指定するとエラーになる。
+`:enabled` はブロックを受け取れる。NIC 名と MTU の変更は未対応。
 
-ホストからゲストの TCP サービスに接続する場合は `config.vm.network :enabled` に加えて
+### セットアップ時だけ通信先を追加する
+
+```ruby
+Unspin.configure do |config|
+  config.vm.network :restricted do |net|
+    net.allow "api.github.com", port: 443
+    net.on_setup do |setup|
+      setup.via :vsock
+      setup.deny "api.github.com", port: 443
+      setup.allow "rubygems.org", port: 443
+      setup.allow "index.rubygems.org", port: 443
+    end
+    net.allow "github.com", port: 443
+  end
+end
+```
+
+`unspin validate` の後、未使用の名前で `unspin up --fast-provision --name worker` を実行する。
+初回の一時 VM は `github.com` と RubyGems の 2 ホストに TCP 443 で接続できる。
+復帰した `worker` は初回もキャッシュ利用時も `github.com` と `api.github.com` のみ許可される。
+
+- `on_setup` はトップレベル全体を継承する。後から書いたルールも対象で、同じホスト名と
+  TCP ポートなら `deny` が優先される。ホスト名は大文字小文字を区別せず完全一致で指定する。
+- `via` の既定値は `:slirp`。上の例ではセットアップ中だけ `:vsock` に切り替わる。
+  `on_setup` を省略すると両フェーズの設定が同じになる。いずれかの実効設定を変えると
+  キャッシュキーが変わる。
+- `on_setup` を使うのは `provision --snapshot NAME` とキャッシュ作成時の一時 VM だけ。
+  通常の `up` は provision 中も通常権限で動き、`provision --target NAME` は起動中の
+  権限を維持する。`fork` と `restore` は保存済みの通常権限を使う。
+- ゲストの DNS は `127.0.0.53` で仮想 IPv4 を返す。ホストは接続ごとに宛先を確認し、
+  プライベート IP などを拒否する。HTTP Host や TLS の SNI は検査しない。
+  リダイレクト先は別途許可する。保存時に中継中の接続は切れるので再接続する。
+
+### ホストからゲストに接続する
+
+外向き通信を許可せずに TCP サービスを公開するには `config.vm.network :restricted` に加えて
 `config.vm.forward guest: 3000, host: 8080` と書く。ゲストで
 `0.0.0.0:3000` に待ち受けると、ホストの `127.0.0.1:8080` から接続できる。
-`forward` だけの指定や `network :disabled` との併用はエラーになる。
+`forward` は `:enabled` または通常実行が `:slirp` の `:restricted` で使える。
+一時 VM はホストのポートを確保しない。
 固定のホスト側ポートは重複させずに複数指定できる。
 
 同じテンプレートを並列起動する場合は `vm.forward guest: 3000, host: :auto`

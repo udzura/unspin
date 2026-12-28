@@ -372,7 +372,7 @@ module Unspin
       template = @template || "default"
       config = Unspin.read_config(template).merge("template" => template, "quiet" => quiet)
       VM.check_build
-      VM.check_network if Network.nic?(config.fetch("network"))
+      VM.network_options(config)
       ENV.update(VM.environment(gc_full_interval: config.fetch("gc_full_interval")))
       log = BootLog.new(STDERR) unless quiet
       cache = ProvisionCache.new(config) { |line| log&.write(line) }
@@ -432,7 +432,7 @@ module Unspin
       return start_new_from_snapshot(path, source, project.settings) unless dir
 
       VM.check_build
-      VM.check_network if Network.nic?(source.fetch("network"))
+      VM.network_options(project.settings)
       project.create(dir)
       Dir.chdir(dir) do
         code = start(false, config: project.settings.merge("template" => "default"), restore: path)
@@ -459,7 +459,7 @@ module Unspin
         return request(socket, "status", {}, quiet: quiet)
       end
       VM.check_build
-      VM.check_network if Network.nic?(config.fetch("network"))
+      VM.network_options(config)
       with_stopped_vm {} if restart
       local, remote = UNIXSocket.pair
       log = File.open(@instance.log, File::WRONLY | File::CREAT | File::APPEND | File::NOFOLLOW, 0o600)

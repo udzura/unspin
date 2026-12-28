@@ -27,7 +27,7 @@ module Unspin
         "images" => hash_value(settings.fetch("images")),
         "template" => hash_value(config.fetch("template")),
         "network" => hash_value([settings.fetch("network"), config.fetch("network_policies")]),
-        "settings" => hash_value(settings.except("network", "images")),
+        "settings" => hash_value(settings.except("network", "network_policies", "images")),
         "provisioners" => hash_value(config.fetch("scripts").map { |s| [s.fetch("user"), s.fetch("script")] }),
         "inputs" => hash_value(input_files)
       }.freeze

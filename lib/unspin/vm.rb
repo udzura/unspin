@@ -63,6 +63,21 @@ module Unspin
       raise "missing kwnet. Install libslirp and run script/build-network"
     end
 
+    # Check before stopping a live target and again in the process that
+    # boots the VM. Never fall back to ordinary NAT for a restricted guest.
+    def self.network_options(config, phase: "runtime")
+      return {net: false} unless Network.nic?(config.fetch("network"))
+      policy = Network.from_settings(config, phase: phase).runtime_policy
+      options = {net: true, kwnet_path: BUNDLED ? KWNET : nil}
+      if policy
+        require_relative "agent"
+        raise "missing network relay. Reinstall unspin or run script/build-agent" unless File.size?(Agent::BINARY)
+        options[:network_relay] = {agent: Agent::BINARY, via: policy[:via], allow: policy[:allow]}
+      end
+      check_network unless policy && policy[:via] == :vsock
+      options
+    end
+
     def self.cache_path
       # Different VM builds must not replace each other's mapped kernels.
       key = Digest::SHA256.hexdigest(Digest::SHA256.file(BINARY).hexdigest + Images::SHA256.fetch("unkernel.wasm"))

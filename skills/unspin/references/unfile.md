@@ -146,19 +146,39 @@ the source tree, copy the inputs into a guest working directory first.
 
 ## Reach a guest service
 
-IPv4 defaults to `vm.network :disabled`. A forward requires explicit
-`vm.network :enabled` in the same template. This also gives the guest
-outbound IPv4 via libslirp, including access to networks reachable by the
-host. Confirm this is intended before enabling it. Replace old boolean
-assignments with the corresponding mode. The CLI rejects `:restricted`,
-interface names and MTU overrides.
+IPv4 defaults to `vm.network :disabled`. To forward a service without
+allowing outbound traffic, use `vm.network :restricted`. Add exact TCP
+destinations only when needed. `:enabled` gives the guest outbound IPv4
+via libslirp, including networks reachable by the host. Replace old
+boolean assignments with the corresponding mode. Interface names and
+MTU overrides are unsupported.
+
+```ruby
+vm.network :restricted do |net|
+  net.allow "api.github.com", port: 443
+  net.on_setup do |setup|
+    setup.via :vsock
+    setup.allow "rubygems.org", port: 443
+    setup.deny "api.github.com", port: 443
+  end
+end
+```
+
+Only temporary builders for `provision --snapshot` and `up --fast-provision`
+cache misses use `on_setup`. They inherit all top-level rules and transport
+(default `:slirp`). Deny wins. Ordinary `up` uses the top-level policy even
+during provisioning. A running VM keeps its policy during `provision`.
+Forks, restores and fast destinations use saved runtime permissions.
+Allow redirect targets individually. The relay limits TCP destinations
+without inspecting HTTP headers or TLS names. Forwarding requires slirp
+at runtime.
 
 For parallel services, add this rule inside the `web` template above.
 Use `host: 18080` if a fixed port is required. Fixed host
 ports must be distinct and available. Ports are integers from 1 to 65535.
 
 ```ruby
-vm.network :enabled
+vm.network :restricted
 vm.forward guest: 8080, host: :auto
 ```
 

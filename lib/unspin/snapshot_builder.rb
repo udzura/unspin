@@ -25,7 +25,7 @@ module Unspin
     # private store verifies and renames it before this block returns.
     def stage(directory)
       VM.check_build
-      VM.check_network if Network.nic?(@config.fetch("network"))
+      VM.network_options(@config, phase: "setup")
       # Install both explicitly so an interrupted build unwinds the guest
       # and the private directory even when the launcher resets SIGINT.
       interrupt = Signal.trap("INT") { Thread.main.raise Interrupt }
@@ -69,7 +69,7 @@ module Unspin
     def capture(dir, staged)
       kernel = VM.prepare { |line| @progress.call("#{line}\n") }
       disk = File.join(dir, "data.ext4") if @config.fetch("persistent")
-      guest = Guest.new(@config, &@progress)
+      guest = Guest.new(@config, builder: true, &@progress)
       # Keep the template NIC and requested mappings in the snapshot. Only
       # the eventual fork or restore may bind those ports on the host.
       result = guest.cold_boot(kernel, disk, forwards: [])
