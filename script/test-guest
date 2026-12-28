@@ -7,6 +7,7 @@ ruby test/link_packages.rb
 ruby test/boot_log.rb
 ruby test/guest.rb
 ruby test/network_config.rb
+ruby test/provision_key.rb
 test/install-skill
 test/lifecycle
 test/network

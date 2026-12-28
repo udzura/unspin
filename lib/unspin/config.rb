@@ -16,7 +16,25 @@ module Unspin
 
     attr_accessor :image, :name, :persistent, :gc_full_interval, :idle_gc
     attr_accessor :kwemu_jit, :wasi, :wasi_cache
-    attr_reader :scripts
+    attr_reader :scripts, :provision_cache
+
+    class ProvisionCacheOptions
+      attr_accessor :inputs
+
+      def initialize
+        @inputs = []
+      end
+
+      def paths
+        unless inputs.is_a?(Array) && inputs.all? { |path| path.is_a?(String) && !path.empty? }
+          raise ArgumentError, "provision_cache.inputs must be an array of file paths"
+        end
+        inputs.map do |path|
+          raise ArgumentError, "expected a provision cache input file: #{path}" unless File.file?(path)
+          File.absolute_path(path)
+        end.uniq.sort
+      end
+    end
 
     def initialize
       @image = "alpine"
@@ -29,6 +47,7 @@ module Unspin
       @wasi_cache = false
       @forwards = []
       @scripts = []
+      @provision_cache = ProvisionCacheOptions.new
     end
 
     # Replay device settings through the DSL validators. Never deserialize
@@ -121,14 +140,16 @@ module Unspin
       unless gc_full_interval.is_a?(Integer) && gc_full_interval.between?(0, 4096)
         raise ArgumentError, "gc_full_interval must be an integer from 0 to 4096"
       end
-      network = (@network || Network.new(:disabled)).settings
-      if !@forwards.empty? && !Network.nic?(network)
+      network = @network || Network.new(:disabled)
+      device = network.settings
+      if !@forwards.empty? && !Network.nic?(device)
         raise ArgumentError, "port forwarding requires config.vm.network :enabled"
       end
       {"name" => name, "image" => image, "persistent" => persistent,
        "gc_full_interval" => gc_full_interval, "idle_gc" => idle_gc,
        "kwemu_jit" => kwemu_jit, "wasi" => wasi, "wasi_cache" => wasi_cache,
-       "network" => network, "forwards" => @forwards,
+       "network" => device, "network_policies" => network.policies, "forwards" => @forwards,
+       "provision_inputs" => provision_cache.paths,
        "scripts" => scripts, "share" => @share,
        "share_target" => @share_target}
     end
