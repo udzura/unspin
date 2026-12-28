@@ -12,6 +12,7 @@ ruby test/provision_cache.rb
 test/install-skill
 test/lifecycle
 test/network
+test/network-backends
 test/share
 test/copy
 test/forward
