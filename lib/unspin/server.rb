@@ -55,11 +55,13 @@ module Unspin
       name = @config.fetch("name")
       BootLog.record(@instance.boot_log, name) do |log|
         @boot_log = log
+        progress("#{@config['cache_status']}\n") if @config["cache_status"]
         @guest = Guest.new(@config) { |line| progress(line) }
         kernel = VM.prepare { |message| progress("#{message}\n") }
         progress("Loading unkernel.wmir and alpine.erofs\n")
         if (path = @config["restore"])
-          progress("Restoring #{File.basename(path)}\n")
+          label = @config["cache_status"] ? @config.fetch("from") : File.basename(path)
+          progress("Restoring #{label}\n")
           if @config.fetch("persistent")
             Snapshots.with_working_disk(@instance) do |disk|
               @guest.restore(kernel, disk, path)

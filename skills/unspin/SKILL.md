@@ -57,6 +57,7 @@ successfully even for `stopped`.
 | --- | --- | --- |
 | Use an existing VM | `unspin exec --target web-a -- hostname` | If stopped, first cold boot it with `unspin up --name web-a`. It retains its persistent disk. |
 | Reuse a configuration | `unspin up --template web --name web-b` | With an unused name, boot a fresh VM and run the template's provisioners. Changes made inside `web-a` stay there. |
+| Reuse provisioning | `unspin up --fast-provision --template web --name web-b` | Use a new name and a trusted, reusable setup. Verify the cache decision in `logs`. Check [cache inputs and limits](references/snapshots.md) first. |
 | Copy a running environment | `unspin snapshot ready --target web-a` then `unspin fork ready --name web-c` | Resume saved RAM, processes and disk in a new VM. The source keeps running. Reuse the save for more forks. |
 | Roll back a VM | `unspin restore ready --target web-a` | **Discard later changes** on the target, including persistent data. An existing target must use the saved template. |
 

@@ -222,6 +222,44 @@ VM は起動し、`ps` には名前が表示される。両方の表示を無効
 起動時に `UNSPIN_ACTIVITY_MONITOR_NAMES=0` を指定する。起動中の VM に反映するには
 `UNSPIN_ACTIVITY_MONITOR_NAMES=0 unspin restart --target foobar` を実行する。
 
+## プロビジョニング結果を新しい VM で再利用する
+
+`unspin up --fast-provision` で、プロジェクト内の保存を自動で作成・再利用する。
+上の `rails` テンプレートで試す場合は未使用の名前を 2 つ用意する。
+
+```sh
+unspin up --fast-provision --template rails --name fast-a
+unspin up --fast-provision --template rails --name fast-b --quiet
+unspin logs --target fast-b
+unspin exec --target fast-b -- cat /home/user/marker
+unspin ps --json
+unspin halt --target fast-a
+unspin halt --target fast-b
+```
+
+初回は一時 VM でスクリプトを実行し、書き込みを同期して保存する。一時 VM の
+終了後に検証し、初回もその保存から復帰する。入力が同じなら 2 台目から構築を
+省ける。同時に起動しても構築は 1 回だけ。各 VM のディスクとメモリは独立する。
+固定ポートと自動ポートは復帰先で割り当てる。並列起動には `host: :auto` が便利。
+
+`ps --json` の `from` に `cache/<キーの先頭部分>`、`logs` に利用結果と変更理由が
+残る。VM 本体、イメージ、テンプレート、ホスト名、デバイス、ネットワーク、
+実行設定、スクリプトの内容・順序・実行ユーザーを照合する。間接的な依存は
+テンプレート内で `vm.provision_cache.inputs = ["Gemfile.lock"]` のように指定する。
+ファイルのパスと内容を比較する。ゲストから読むには別途 `share` が必要。
+環境変数、共有ディレクトリ内の全ファイル、配布元の更新を自動では追跡できない。
+毎回スクリプトを実行したい場合は新しい名前で通常の `up` を使う。
+
+稼働中の名前なら状態を表示する。停止済みの VM には再展開しない。
+`unspin up --name fast-a` で保存済みの設定と専用ディスクを使って起動する。
+このときスクリプトは再実行しない。`persistent = false` で停止すると
+RAM 上の変更は失われる。
+
+自動保存先は `.unspin/provision-cache/v1/` で、名前付きの保存やカーネルの
+キャッシュとは別に管理する。保存の破損や不正な権限を検出すると起動を中止する。
+メモリやディスクに認証情報が残ったり、処理中のジョブが複製されたりするため、
+安全に再利用できる構成に限って使い、保存先を非公開に保つ。
+
 ## 起動中の VM がない状態から保存する
 
 上の `rails` テンプレートで一度だけプロビジョニングし、その状態から独立した
