@@ -20,7 +20,9 @@ module Unspin
     end
 
     def cold_boot(kernel, disk, log: nil, forwards: @config.fetch("forwards"))
-      boot(kernel, disk, forwards: forwards)
+      # Defer a foreground build's cancellation until we own the session
+      # and can shut it down. Provisioners remain interruptible.
+      Thread.handle_interrupt(Interrupt => :never) { boot(kernel, disk, forwards: forwards) }
       name = @config.fetch("name")
       @progress.call("Setting hostname to #{name}\n")
       hostname = @vm.exec("hostname", name, user: "0")

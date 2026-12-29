@@ -45,6 +45,7 @@ saved boot settings for `up` and `restart` and skip automatic provisioning.
 | --- | --- | --- |
 | `unspin up --template web --name web-a --quiet` | Unused name | Boot and provision a new VM. Omit `--template` for the default template. `--quiet` suppresses output on success. |
 | `unspin up --name web-a` | Stopped or running | Cold boot with the recorded template and any persistent disk. If already running, report status without reapplying changes. |
+| `unspin provision --snapshot ready --template web` | No instance required | Run provisioners once in a fresh temporary VM and save it. No host ports are bound. Omit `--template` for `default`. Ignores `UNSPIN_VM` and rejects `--target`. |
 | `unspin provision --target web-a` | Running | Rerun the template's scripts in order. The first failure stops the sequence and leaves the VM running. During startup a provisioner failure powers it down. |
 | `unspin restart --target web-a --quiet` | Existing, running or stopped | Cold boot with the disk retained. This interrupts running work and applies changes to an ordinary VM's boot configuration. |
 | `unspin halt --target web-a` | Running or stopped | Sync and power off. Already stopped is a success. `unspin stop --target web-a` is equivalent. |

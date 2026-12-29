@@ -280,6 +280,32 @@ keeps the total and returns `null` for available, used and percent. A guest
 command failure, a five-second timeout or a missing total gives `guest: null`
 and leaves the host and runtime sections available.
 
+## Provision a snapshot without a running instance
+
+Use a trusted Unfile and an unused snapshot name. For example, with the
+`rails` template above, build once and start two independent workers.
+
+```sh
+unspin provision --snapshot rails-ready --template rails
+unspin fork rails-ready --name worker-a
+unspin fork rails-ready --name worker-b
+unspin exec --target worker-a -- cat /home/user/marker
+unspin halt --target worker-a
+unspin halt --target worker-b
+```
+
+Omit `--template` for `default`. The command boots a temporary guest with
+a fresh disk if configured, runs the scripts once, syncs and shuts down
+after capture. It keeps the template's NIC and records forwarding rules
+without binding host ports. It ignores `UNSPIN_VM` and rejects `--target`.
+Use `unspin provision --target NAME` to rerun scripts on a running VM.
+
+The verified save appears in `unspin snapshots --long` with source
+`provision`. Existing saves are never replaced. A failed script returns
+its exit code and leaves the name available for a retry. Forks resume
+without replaying the scripts. RAM and disk can contain credentials and
+live processes, so keep the save private and finish external work first.
+
 ## Save a named instance and fork it
 
 Snapshots belong to the project. Always supply a snapshot name, including

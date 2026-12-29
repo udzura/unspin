@@ -1,0 +1,127 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+require "socket"
+require "timeout"
+require_relative "integration"
+
+def check_clean(*snapshots)
+  path = ".unspin/snapshots"
+  raise "unexpected instance" unless JSON.parse(run("ps", "--json")).empty?
+  raise "builder state" unless Dir.children(".unspin") == ["snapshots"]
+  raise "staged files" unless Dir.children(path).sort == snapshots.sort
+end
+
+in_project do
+  File.write("Unfile", 'Unspin.configure { |c| c.vm.name = "test" }')
+  [%w[--snapshot], %w[--snapshot ../bad], %w[--snapshot a --snapshot b],
+   %w[--snapshot ready --template], %w[--template test --snapshot ready --template test],
+   %w[--snapshot ready --template missing], %w[--snapshot ready extra],
+   %w[--snapshot ready --name builder], %w[--target builder --snapshot ready],
+   %w[--snapshot ready --target default]].each do |args|
+    run "provision", *args, success: false
+  end
+  raise "created state for invalid flags" if File.exist?(".unspin")
+
+  # An occupied port must be left alone during setup. The saved guest
+  # service still gets its own automatic binding in each named fork.
+  TCPServer.open("127.0.0.1", 0) do |server|
+    File.write("Unfile", <<~RUBY)
+      File.open("evaluations", "a") { |f| f.puts "read" }
+      Unspin.configure do |config|
+        config.vm.template :rails do |vm|
+          vm.name = "web"
+          vm.network :enabled
+          vm.forward guest: 9000, host: #{server.local_address.ip_port}
+          vm.provision :shell, inline: <<~SH
+            test -e /sys/class/net/eth0
+            echo once >> /home/user/count
+            echo original > /dev/shm/ram
+            echo provisioned
+          SH
+        end
+      end
+    RUBY
+    out, err, status = Open3.capture3({"UNSPIN_VM" => "absent"}, CLI, "provision",
+                                       "--template", "rails", "--snapshot", "ready")
+    raise "#{status}: #{out}#{err}" unless status.success? && out == "provisioned\nsaved ready\n"
+    raise "evaluated twice" unless File.read("evaluations") == "read\n"
+    check_clean("ready")
+    row = JSON.parse(run("snapshots", "--json")).fetch(0)
+    raise row.inspect unless row.values_at("name", "source", "template") == %w[ready provision rails]
+    manifest = ".unspin/snapshots/ready/manifest.json"
+    original = File.read(manifest)
+    raise "saved script" if original.include?("echo once")
+    run "provision", "--snapshot", "ready", "--template", "rails", success: false
+    raise "snapshot replaced" unless original == File.read(manifest)
+    check_clean("ready")
+
+    File.write("Unfile", 'raise "unexpected Unfile evaluation"')
+    names = %w[agent-a agent-b]
+    begin
+      names.each do |name|
+        run "fork", "ready", "--name", name
+        raise "wrong hostname" unless run("exec", "--target", name, "hostname") == "web\n"
+      end
+      ports = JSON.parse(run("ps", "--json")).map { |r| r.fetch("ports").fetch(0) }
+      raise ports.inspect unless ports.uniq.size == 2 && ports.all? { |_, guest| guest == 9000 }
+      read = %w[cat /home/user/count /dev/shm/ram]
+      raise "reprovisioned" unless run("exec", "--target", "agent-a", *read) == "once\noriginal\n"
+      run "sudo", "--target", "agent-a", "sh", "-ec", "echo changed >> /home/user/count; echo changed >/dev/shm/ram"
+      raise "shared state" unless run("exec", "--target", "agent-b", *read) == "once\noriginal\n"
+    ensure
+      names.each { |name| run "halt", "--target", name }
+    end
+  end
+end
+
+in_project do
+  File.write("Unfile", <<~'RUBY')
+    Unspin.configure do |c|
+      c.vm.provision :shell, inline: "echo before; echo reason >&2; exit 23"
+      c.vm.provision :shell, inline: "echo unexpected"
+    end
+  RUBY
+  out, err, status = Open3.capture3(CLI, "provision", "--snapshot", "retry")
+  raise "#{status}: #{out}#{err}" unless status.exitstatus == 23 && out == "before\n" &&
+    err.include?("reason\nProvisioner 1 failed.")
+  check_clean
+
+  File.write("Unfile", 'Unspin.configure { |c| c.vm.provision :shell, inline: "sleep 20" }')
+  Open3.popen3(CLI, "provision", "--snapshot", "retry") do |_, _, err, waiter|
+    Timeout.timeout(90) do
+      err.each_line do |line|
+        next unless line.include?("Running provisioner")
+        Process.kill("INT", waiter.pid)
+        break
+      end
+      message = err.read
+      raise "interrupt: #{message}" unless waiter.value.exitstatus == 130
+    end
+  end
+  check_clean
+
+  File.write("Unfile", <<~'RUBY')
+    Unspin.configure do |c|
+      c.vm.persistent = false
+      c.vm.provision :shell, inline: "echo once >> /dev/shm/count"
+    end
+  RUBY
+  run "provision", "--snapshot", "retry"
+  check_clean("retry")
+  raise "unexpected disk" if File.exist?(".unspin/snapshots/retry/disk.bin")
+  run "fork", "retry"
+  run "exec", "test", "!", "-e", "/sys/class/net/eth0"
+  run "provision", "--target", "default"
+  raise "replay failed" unless run("exec", "cat", "/dev/shm/count") == "once\nonce\n"
+  run "provision", "--snapshot", "fresh"
+  raise "changed target" unless run("exec", "cat", "/dev/shm/count") == "once\nonce\n"
+  begin
+    run "fork", "fresh", "--name", "other"
+    raise "used target" unless run("exec", "--target", "other", "cat", "/dev/shm/count") == "once\n"
+  ensure
+    run "halt", "--target", "other"
+  end
+end
+puts "Fresh provisioned snapshots, independent forks, errors, interruption and replay OK"

@@ -37,7 +37,8 @@ module Unspin
         exec [-i] [--user USER] [--] CMD ...    Run a guest command over vsock
         sudo [-i] [--] CMD ...                 Run as guest root
                           -i forwards stdin through EOF
-        provision       Run this Unfile's provisioners again
+        provision [--target NAME]    Run this Unfile's provisioners again
+        provision --snapshot NAME [--template NAME]    Provision a fresh VM and save it
         halt, stop      Sync the guest and power it down
     TEXT
 
@@ -46,6 +47,9 @@ module Unspin
       if command == "install-skill"
         require_relative "skill"
         return Skill.install(args)
+      end
+      if command == "provision" && args.include?("--snapshot")
+        return provision_snapshot(args)
       end
       select_instance(command, args)
       if command == "ps"
@@ -314,6 +318,30 @@ module Unspin
         puts names
       end
       0
+    end
+
+    # A build has no target, even when UNSPIN_VM selects a running guest.
+    def provision_snapshot(args)
+      require_relative "snapshot_builder"
+      raise ArgumentError, "--snapshot cannot be used with --target" if args.include?("--target")
+      options = {}
+      args.each_slice(2) do |flag, value|
+        unless %w[--snapshot --template].include?(flag) && value && !options.key?(flag)
+          raise ArgumentError, "usage: unspin provision --snapshot NAME [--template NAME]"
+        end
+        options[flag] = value
+      end
+      name = Snapshots.validate(options["--snapshot"])
+      template = Unspin.identifier(options.fetch("--template", "default"), "template")
+      config = Unspin.read_config(template).merge("template" => template)
+      ENV.update(VM.environment(gc_full_interval: config.fetch("gc_full_interval")))
+      log = BootLog.new(STDERR)
+      result = SnapshotBuilder.new(config) { |line| log.write(line) }.build(name)
+      log.draw
+      STDOUT.write(result.fetch("stdout"))
+      STDERR.write(result.fetch("stderr"))
+      puts "saved #{name}" if result.fetch("code").zero?
+      result.fetch("code")
     end
 
     def snapshot_command(command, args)
