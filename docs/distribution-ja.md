@@ -17,7 +17,7 @@ test/package build/dist/*.tar.gz
 組み込んだ Fluxpinel と VM をビルドする。Git のソースアーカイブは Fluxpinel を
 含まないため、コミットを直接取得する。手元で繰り返すときは同じリビジョンの
 ビルド専用チェックアウトを `SPINEL_DIR` に指定できる。ジョブ数は `JOBS` で指定する
-（既定4、VM のビルドは2）。配布物には次の実行ファイルと、README、ロックファイル、
+（既定4、VM のビルドは2）。配布物には次のファイルと、README、ロックファイル、
 ライセンスを収める。カーネルと Alpine は利用時に取得する。
 
 | パス | 役割 |
@@ -26,6 +26,11 @@ test/package build/dist/*.tar.gz
 | `libexec/bin/unspin-vm` | Spinel でコンパイルした VM と WMIR 変換処理 |
 | `libexec/bin/kwnet` | libslirp を使うネットワーク用ヘルパー |
 | `libexec/guest/unspin-agent` | unspin-images の固定リビジョンからビルドしたゲスト用の統計収集プログラム（AArch64 Linux） |
+| `libexec/guest/capath.cpio` | Alpine の CA ディレクトリと wget 用の ssl_client ラッパー |
+
+`script/build-agent` はビルド時に Alpine の固定バージョンの minirootfs を検証して、配布用の CA アーカイブを生成する。
+`unspin prepare` はアーカイブの SHA-256 を検証し、コンパイル用の一時ファイル内で initramfs に追記する。
+配布元のカーネルと Alpine イメージはそのままキャッシュに残る。
 
 ビルド用の Fluxpinel でソース版を確認した後、`EMBED_EXTRA` と `FX_PROGRAM` を使って
 CLI を作る。利用者が編集する Unfile は実行時に Ruby の `load` で読む。

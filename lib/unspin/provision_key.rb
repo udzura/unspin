@@ -24,7 +24,7 @@ module Unspin
       # script bodies, input paths or values in the cache index.
       @parts = {
         "vm" => Digest::SHA256.file(binary).hexdigest,
-        "images" => hash_value(settings.fetch("images")),
+        "images" => hash_value(settings.fetch("images").merge("capath.cpio" => Images::CAPATH_SHA256)),
         "template" => hash_value(config.fetch("template")),
         "network" => hash_value([settings.fetch("network"), config.fetch("network_policies")]),
         "settings" => hash_value(settings.except("network", "network_policies", "images")),

@@ -36,6 +36,15 @@ Dir.mktmpdir("unspin-key") do |dir|
     File.write("setup.sh", "echo different")
     raise "read the shell file twice" unless Unspin::ProvisionKey.new(source, binary: "vm").digest == baseline.digest
     raise "evaluated twice" unless File.read("evaluations") == "once\n"
+    original = Unspin::Images.send(:remove_const, :CAPATH_SHA256)
+    begin
+      Unspin::Images.const_set(:CAPATH_SHA256, Digest::SHA256.hexdigest("updated trust roots"))
+      updated = Unspin::ProvisionKey.new(source, binary: "vm")
+      raise "reused stale CA directory" if updated.digest == baseline.digest
+    ensure
+      Unspin::Images.send(:remove_const, :CAPATH_SHA256)
+      Unspin::Images.const_set(:CAPATH_SHA256, original)
+    end
     changed = Unspin.read_config("web").merge("template" => "web")
     raise "stale script" if Unspin::ProvisionKey.new(changed, binary: "vm").digest == baseline.digest
     raise "disclosed input" unless baseline.parts.values.all? { |part| /\A[0-9a-f]{64}\z/.match?(part) }

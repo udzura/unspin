@@ -26,6 +26,7 @@ The package also includes a static AArch64 Linux collector in
 `libexec/guest/unspin-agent`. The controller runs the resident command service
 as the ordinary Alpine user after provisioning. With restricted networking it
 also starts a separate relay as guest root before provisioning or on restore.
+The Alpine CA directory and wget helper are in `libexec/guest/capath.cpio`.
 No guest package installation is needed.
 The project Unfile is still loaded at runtime.
 Continue at [First boot](#first-boot). See the [build and Homebrew release
@@ -58,7 +59,10 @@ export PATH="$PWD/exe:$PATH"
 ```
 
 The source CLI is `exe/unspin`. The setup script vendors the locked packages
-and builds `build/bin/unspin-vm` and `build/guest/unspin-agent`. The agent
+and builds `build/bin/unspin-vm`, `build/guest/unspin-agent` and
+`build/guest/capath.cpio`. The CA build uses Ruby with OpenSSL and tar to
+read the SHA-256-verified Alpine aarch64 minirootfs. Set `ALPINE_TARBALL`
+to the absolute path of a local copy to skip that download. The guest
 sources and Spinel runtime are pinned under `packaging/`. To reuse the
 matching Spinel checkout, set `SPINEL_DIR` to its absolute path.
 Stop the guest before rerunning setup
@@ -77,7 +81,9 @@ The next `unspin up` rebuilds the prepared kernel if the VM executable changed.
 ## Prepare the kernel
 
 The first `unspin up` downloads the pinned unkernel Wasm kernel and Alpine
-image over HTTPS, checks both SHA-256 digests, then compiles the kernel. To do that work
+image over HTTPS and checks both SHA-256 digests. It verifies the bundled
+CA archive and appends it to the initramfs in a temporary compiler input.
+Both downloads stay unchanged. To do that work
 ahead of time, run `unspin prepare` after setup from any directory. It
 needs no Unfile and starts no guest.
 
@@ -85,10 +91,23 @@ Images live in `~/.unspin/images/<release>/`. Projects share the prepared
 kernel in `~/.unspin/cache/<build-key>/unkernel.wmir`. Set `UNSPIN_HOME` to
 an absolute path to relocate both. Existing verified downloads from a source
 checkout in `build/images` can seed the cache. Warm boots work offline.
-Both commands reuse it while the kernel, VM executable and prepared file
+Both commands reuse it while the kernel, CA archive revision, VM executable and prepared file
 match their recorded SHA-256 digests. A missing, stale or damaged file is
 rebuilt on the next boot or `prepare`. The VM executable includes the
 compiler, so the same Wardite build prepares and runs the kernel.
+
+### HTTPS with BusyBox wget
+
+In fresh guests, `wget` finds a wrapper for Alpine's `ssl_client` on PATH.
+OpenSSL looks up roots in `/usr/lib/unspin/certs` and `/etc/ssl/certs`
+as needed. The directory contains the same roots as the stock Alpine
+bundle. Certificate and hostname verification stay enabled.
+
+Setting `SSL_CERT_FILE` or `SSL_CERT_DIR`, or changing the active CA
+bundle, restores Alpine's usual selection rules. Other OpenSSL clients
+keep their defaults. Changes to the archive invalidate prepared kernels
+and provision caches. Restoring an existing named snapshot retains its
+saved guest filesystem.
 
 ## First boot
 

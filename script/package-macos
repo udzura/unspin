@@ -58,7 +58,7 @@ make -C "$src/fluxpinel" -f Makefile -f "$PWD/packaging/unspin.mk" -j"$jobs" \
 cp "$src/fluxpinel/build/unspin/fluxpinel" "$out/bin/unspin"
 cp build/bin/unspin-vm "vendor/wardite-unkernel/build/kwnet" "$out/libexec/bin/"
 mkdir -p "$out/libexec/guest"
-cp build/guest/unspin-agent "$out/libexec/guest/"
+cp build/guest/unspin-agent build/guest/capath.cpio "$out/libexec/guest/"
 cp packaging/unspin-images-revision "$out/licenses/"
 cp README.md LICENSE "$out/"
 cp LICENSE "$out/licenses/unspin"
