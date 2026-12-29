@@ -1,11 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../../vendor/wardite-unkernel/lib/wardite/unkernel"
-
-require_relative "snapshots"
-require_relative "ports"
-require_relative "agent"
-require_relative "host_memory"
+require_relative "guest"
 require_relative "proc_memory"
 
 module Unspin
@@ -18,7 +13,6 @@ module Unspin
       @instance = Instance.new(@config.fetch("instance"))
       raise "missing instance directory" unless @instance.directory?
       @jobs = []
-      @agent = Agent.new
       @lock = File.open(@instance.lock, File::RDWR | File::CREAT | File::NOFOLLOW | File::NONBLOCK, 0o600)
       raise "invalid project lock" unless @lock.stat.file? && @lock.stat.nlink == 1
       raise "another VM is starting or running" unless @lock.flock(File::LOCK_EX | File::LOCK_NB)
@@ -29,7 +23,7 @@ module Unspin
       File.unlink(@instance.socket) if File.socket?(@instance.socket)
       initial = start_guest
       if initial["code"] != 0
-        shutdown
+        @guest.shutdown
         respond(STDOUT, initial)
         return 1
       end
@@ -46,10 +40,9 @@ module Unspin
       1
     ensure
       begin
-        shutdown
+        @guest&.shutdown
       ensure
         @console&.close
-        @serial&.close
         @server&.close
         File.unlink(@instance.socket) if @locked && File.socket?(@instance.socket)
         @lock&.close
@@ -62,26 +55,24 @@ module Unspin
       name = @config.fetch("name")
       BootLog.record(@instance.boot_log, name) do |log|
         @boot_log = log
+        @guest = Guest.new(@config) { |line| progress(line) }
         kernel = VM.prepare { |message| progress("#{message}\n") }
         progress("Loading unkernel.wmir and alpine.erofs\n")
         if (path = @config["restore"])
           progress("Restoring #{File.basename(path)}\n")
           if @config.fetch("persistent")
             Snapshots.with_working_disk(@instance) do |disk|
-              boot(kernel, disk, path)
+              @guest.restore(kernel, disk, path)
               @server = UNIXServer.new(@instance.socket)
             end
           else
-            boot(kernel, nil, path)
+            @guest.restore(kernel, nil, path)
           end
           start_agent
           return result
         end
-        boot(kernel, @config["persistent"] ? @instance.disk : nil)
-        progress("Setting hostname to #{name}\n")
-        hostname = @vm.exec("hostname", name, user: "0")
-        raise "setting hostname: #{hostname.stderr}" unless hostname.success?
-        initial = provision(@config.fetch("scripts"))
+        disk = @instance.disk if @config["persistent"]
+        initial = @guest.cold_boot(kernel, disk, log: log)
         start_agent if initial["code"].zero?
         initial
       end
@@ -90,9 +81,9 @@ module Unspin
     end
 
     def start_agent
-      return if @agent.snapshot
+      return if @guest.agent.snapshot
       progress("Starting unspin-agent as user\n")
-      @agent.warm(@vm)
+      @guest.agent.warm(@guest.vm)
     rescue StandardError => error
       warn "unspin-agent unavailable, using kwtty: #{error.message}"
     end
@@ -101,58 +92,6 @@ module Unspin
       @boot_log.write(bytes)
       STDOUT.puts(JSON.generate("boot" => [bytes].pack("m0")))
       STDOUT.flush
-    end
-
-    def boot(kernel, disk, restore = nil)
-      @serial, slave = UNIXSocket.pair
-      @pending = "".b
-      # Unkernel.boot waits for the first prompt. Drain the serial port as it
-      # boots, then hand it to the normal console loop before sending results.
-      finished, signal = IO.pipe
-      reader = Thread.new do
-        loop do
-          ready = IO.select([@serial, finished]).first
-          break unless ready.include?(@serial)
-          progress(read_serial)
-        end
-      rescue EOFError
-        # A boot failure closes the serial port.
-      end
-      begin
-        @config["ports"] = Ports.bind(@config.fetch("forwards")) do |ports|
-          @vm = Wardite::Unkernel.boot(
-            host_command: VM.host_command(kernel, @instance.name),
-            kwemu_jit: @config.fetch("kwemu_jit"),
-            wasi: @config.fetch("wasi"), wasi_cache: @config.fetch("wasi_cache"),
-            wasi_command: @config["wasi"] ? [VM::BINARY, "--wasi-worker"] : nil,
-            idle_gc: @config.fetch("idle_gc"),
-            data: disk, restore: restore,
-            share: @config["share"], share_target: @config["share_target"],
-            net: @config.fetch("network"), forwards: ports,
-            kwnet_path: BUNDLED ? VM::KWNET : nil,
-            console_io: slave, log: STDERR, timeout: 180
-          )
-        end
-      ensure
-        signal.close
-        slave.close
-        reader.value
-        finished.close
-      end
-      # Workers run the same executable. Identify the VM before provisioners
-      # or clients can start a WASI command and keep checking its identity.
-      @vm_pid = HostMemory.sample(VM::BINARY)&.fetch(:pid) if @config["wasi"]
-      if restore
-        state = Wardite::Unkernel::Snapshot.new(restore)
-        @pending = state.metadata.fetch("console").unpack1("m0")
-        @agent = Agent.new(state.metadata["agent"])
-      end
-    end
-
-    def shutdown
-      vm = @vm
-      @vm = nil
-      vm.shutdown if vm
     end
 
     def status
@@ -173,39 +112,21 @@ module Unspin
       socket.flush
     end
 
-    def provision(scripts, vm = @vm)
-      out = "".b
-      err = "".b
-      scripts.each_with_index do |script, index|
-        progress("Running provisioner #{index + 1}/#{scripts.size}\n") if @boot_log
-        step = vm.exec("/bin/sh", "-eu", "-s", stdin: script.fetch("script"), user: script.fetch("user"))
-        out << step.stdout
-        err << step.stderr
-        unless step.success?
-          failure = "Provisioner #{index + 1} failed.\n"
-          @boot_log&.write(failure)
-          err << failure
-          return result(step.exitstatus || 128 + step.termsig, out, err)
-        end
-      end
-      result(0, out, err)
-    end
-
     def serve
-      while @vm && @vm.alive?
-        streams = [@server, @serial]
+      while @guest.vm&.alive?
+        streams = [@server, @guest.serial]
         streams << @console if @console
         ready = IO.select(streams, nil, nil, 0.5)
         next unless ready
         ready[0].each do |io|
           if io == @server
             handle(@server.accept)
-          elsif io == @serial
+          elsif io == @guest.serial
             read_serial
           elsif io == @console
             read_console
           end
-          break unless @vm
+          break unless @guest.vm
         end
       end
     rescue EOFError
@@ -226,27 +147,22 @@ module Unspin
     PROMPT_QUERY = "\e[6n"
 
     def read_serial
-      data = @serial.readpartial(16_384)
-      previous = @pending.bytesize
-      @pending << data
-      if @console
+      @guest.read_serial do |data, pending, previous|
+        next unless @console
         # BusyBox asks for the cursor position at a fresh prompt. Check the
         # PID at that point, including a query split across serial reads.
-        query = @pending.index(PROMPT_QUERY, [previous - PROMPT_QUERY.size + 1, 0].max)
+        query = pending.index(PROMPT_QUERY, [previous - PROMPT_QUERY.size + 1, 0].max)
         if query && login_ended?
           # Preserve any final command output bundled with the next prompt.
-          newline = @pending.rindex("\n", query)
-          @console.write(@pending.byteslice(previous..newline)) if newline && newline >= previous
+          newline = pending.rindex("\n", query)
+          @console.write(pending.byteslice(previous..newline)) if newline && newline >= previous
           detach
         else
           @console.write(data)
         end
       end
-      data
     rescue Errno::EPIPE, Errno::ECONNRESET
       detach
-    ensure
-      @pending = @pending.byteslice(-4096, 4096) if @pending.bytesize > 4096
     end
 
     # An old prompt can signal logout before init has attached the next
@@ -256,7 +172,7 @@ module Unspin
       loop do
         remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
         break unless remaining.positive?
-        login = @vm.exec("/bin/sh", "-c", LOGIN_PID, user: "0", timeout: remaining)
+        login = @guest.vm.exec("/bin/sh", "-c", LOGIN_PID, user: "0", timeout: remaining)
         return "/proc/#{login.stdout.strip}" if login.success?
         break unless login.exitstatus == 1
         sleep 0.05
@@ -265,14 +181,14 @@ module Unspin
     end
 
     def login_ended?
-      @vm.exec("test", "-d", @login, timeout: 5).exitstatus == 1
+      @guest.vm.exec("test", "-d", @login, timeout: 5).exitstatus == 1
     rescue IOError, Timeout::Error => error
       warn "checking console login: #{error.message}"
       false
     end
 
     def read_console
-      @serial.write(@console.readpartial(4096))
+      @guest.serial.write(@console.readpartial(4096))
     rescue EOFError, Errno::ECONNRESET
       detach
     end
@@ -284,23 +200,23 @@ module Unspin
 
     def execute_job(request, vm)
       action = request.fetch("command")
-      return provision(request.fetch("scripts"), vm) if action == "provision"
+      return Guest.provision(vm, request.fetch("scripts")) if action == "provision"
       if action == "memory-inspect"
         # Read the host counters before starting the short-lived guest command.
         report = vm.memory_stats
-        report.fetch(:host)[:process] = HostMemory.sample(VM::BINARY, vm_pid: @vm_pid)
+        report.fetch(:host)[:process] = HostMemory.sample(VM::BINARY, vm_pid: @guest.vm_pid)
         report[:guest] = ProcMemory.guest(vm)
         return result(0, JSON.generate({name: @instance.name}.merge(report)))
       end
 
       command = if action == "stats" || action == "ports"
-        @agent.sample(vm, action)
+        @guest.agent.sample(vm, action)
       else
         argv = request.fetch("argv")
         input = request.fetch("stdin", "").unpack1("m0")
         # Only ordinary CLI exec sets an explicit empty user. Copies omit
         # it, and sudo and --user require kwtty to select the account.
-        fast = @agent.exec(vm, argv, input) if request["user"] == ""
+        fast = @guest.agent.exec(vm, argv, input) if request["user"] == ""
         fast || vm.exec(*argv, user: request.fetch("user", ""), stdin: input)
       end
       if action == "ports" && command.success?
@@ -315,7 +231,7 @@ module Unspin
     def run_job(socket, message)
       @jobs.reject! { |job| !job.alive? }
       raise "too many active commands" if @jobs.size >= 64
-      @jobs << Thread.new(socket, message, @vm) do |client, request, vm|
+      @jobs << Thread.new(socket, message, @guest.vm) do |client, request, vm|
         begin
           response = execute_job(request, vm)
         rescue StandardError => error
@@ -342,18 +258,16 @@ module Unspin
       when "snapshot"
         name = message.fetch("name")
         path = Snapshots.path(name, create: true)
-        metadata = Snapshots.metadata(@config, @pending)
-        metadata["agent"] = @agent.snapshot
-        @vm.snapshot(path, metadata: metadata)
+        @guest.snapshot(path)
         respond(socket, result(0, "saved #{name}\n"))
       when "console"
         raise "console already attached" if @console
         @login = console_login
         respond(socket, result)
-        socket.write(@pending.split("\n").last.to_s.delete_suffix(PROMPT_QUERY))
+        socket.write(@guest.pending.split("\n").last.to_s.delete_suffix(PROMPT_QUERY))
         @console = socket
       when "halt"
-        shutdown
+        @guest.shutdown
         respond(socket, result(0, "stopped\n"))
       else
         raise "unknown control request"

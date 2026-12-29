@@ -87,6 +87,12 @@ module Unspin
 
     def self.verify(name)
       dir = path(name)
+      [dir, verify_path(dir, legacy: true).merge("from" => name)]
+    end
+
+    # The caller selects a path inside its private store. Only named saves
+    # may need the original Unfile to recover pre-metadata settings.
+    def self.verify_path(dir, legacy: false)
       state = open(dir)
       # Older snapshots ran with these features disabled.
       saved = {"kwemu_jit" => false, "wasi" => false, "wasi_cache" => false}.merge(state.metadata.fetch("settings"))
@@ -97,6 +103,7 @@ module Unspin
         Unspin.identifier(origin.fetch("source"), "instance")
         config = Config.from_settings(saved, origin.fetch("forwards")).settings
       else
+        raise "snapshot lacks origin metadata" unless legacy
         # Older saves lack the template and forwarding policy. Continue to
         # require the matching Unfile and take port bindings from it.
         template = "default"
@@ -111,7 +118,7 @@ module Unspin
       devices["share"] = [config["share"], config["share_target"]] if config["share"]
       raise "snapshot device mismatch" unless state.devices == devices
       state.verify!
-      [dir, config.merge("template" => template, "from" => name, "scripts" => [])]
+      config.merge("template" => template, "scripts" => [])
     end
 
     # Run the new guest against a private disk. Switch the project over

@@ -352,11 +352,7 @@ module Unspin
       @instance.check_unused! unless dir
       path, source = Snapshots.verify(name)
       project = Fork.new(source, args, named: !dir)
-      unless dir
-        config = project.settings.merge("template" => source.fetch("template"), "from" => name,
-                                        "detached" => true, "new_instance" => true)
-        return start(false, config: config, restore: path)
-      end
+      return start_new_from_snapshot(path, source, project.settings) unless dir
 
       VM.check_build
       VM.check_network if source.fetch("network")
@@ -370,6 +366,13 @@ module Unspin
         end
         return code
       end
+    end
+
+    # The caller chooses the port policy before creating the new instance.
+    def start_new_from_snapshot(path, source, settings, quiet: false)
+      config = settings.merge("template" => source.fetch("template"), "from" => source.fetch("from"),
+                              "detached" => true, "new_instance" => true)
+      start(quiet, config: config, restore: path)
     end
 
     def start(quiet, restart: false, config: instance_config, restore: nil)
