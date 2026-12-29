@@ -676,9 +676,14 @@ disabled. No SSH or networking is needed for exec or provisioning.
 When migrating an Unfile, replace `config.vm.network = true` with
 `config.vm.network :enabled`. Replace `config.vm.network = false` with
 `config.vm.network :disabled` or omit the line. A `forward` rule now requires
-`:enabled` or `:restricted` with runtime slirp. Run `unspin validate` after
+`:enabled` or `:restricted`. Run `unspin validate` after
 editing. Existing snapshots and detached instances keep their saved network
 mode. For older saves that need the original Unfile, migrate that file first.
+
+Both setup and runtime use libslirp. Remove any `via :vsock` lines from
+development Unfiles. Rebuild snapshots or detached instances that saved a
+vsock runtime policy. Unspin rejects those settings before replacing a
+running VM. An explicit `via :slirp` still works and can be omitted.
 
 `:disabled` takes no block. `:enabled` accepts a configuration block, but
 interface naming and MTU overrides are unavailable. Use `:restricted`
@@ -692,8 +697,8 @@ Run `test/network-backends` to exercise the [host backends](https://github.com/u
 and the [DNS and TCP relay](https://github.com/udzura/wardite-unkernel/blob/5a8b831c964a525a7adbb03b19803d3baf9c82a6/README.md#resolve-approved-names-and-switch-transports)
 against local servers. The guest agent relays DNS over vsock. The host assigns
 virtual IPv4 addresses and checks each connection against the current policy.
-The tests switch between vsock and restricted libslirp across restores, check
-NIC identity, deny retired addresses and verify explicit inbound forwarding.
+The tests check NIC identity, deny retired addresses after restore and
+verify explicit inbound forwarding.
 
 ### Restrict outbound TCP
 
@@ -703,7 +708,6 @@ Unspin.configure do |config|
     net.allow "api.github.com", port: 443
 
     net.on_setup do |setup|
-      setup.via :vsock
       setup.deny "api.github.com", port: 443
       setup.allow "rubygems.org", port: 443
       setup.allow "index.rubygems.org", port: 443
@@ -730,9 +734,6 @@ reach `github.com` and `api.github.com` on that port.
   Setup inherits the complete top-level block, including later rules.
   An explicit `deny` in either applicable block wins in any order. Omit
   `on_setup` to use the same policy for both phases.
-- `via :slirp` is the default. `via :vsock` keeps the NIC but drops
-  Ethernet traffic and uses temporary loopback listeners. Setup inherits
-  the transport unless overridden. Only runtime slirp accepts `forward`.
 - Guest DNS on `127.0.0.53` returns virtual IPv4 addresses. The host
   checks each connection and rejects private or special-use upstream
   addresses. A retired name keeps its virtual IP reserved. A save closes
@@ -740,8 +741,7 @@ reach `github.com` and `api.github.com` on that port.
 - Allow every required destination, including redirect targets. The
   relay does not inspect HTTP headers or TLS names. A shared endpoint
   could serve other domains. UDP services and IPv6 are unsupported.
-  A snapshot lineage can use up to 223 names. Each vsock phase supports
-  256 TCP listeners.
+  A snapshot lineage can use up to 223 names.
 
 Run `test/restricted-network` for the CLI lifecycle and cache tests.
 

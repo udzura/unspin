@@ -4,7 +4,6 @@ module Unspin
   class Network
     VERSION = 1
     MODES = [:disabled, :enabled, :restricted].freeze
-    BACKENDS = [:slirp, :vsock].freeze
     MIGRATE = "use config.vm.network :enabled or config.vm.network :disabled".freeze
 
     # Only saved settings may contain the old boolean representation.
@@ -44,7 +43,9 @@ module Unspin
       unless data.is_a?(Hash) && data["allow"].is_a?(Array) && data["deny"].is_a?(Array)
         raise ArgumentError, "missing or invalid #{phase} network policy"
       end
-      network.via(BACKENDS.find { |backend| backend.to_s == data["via"] })
+      if data["via"] == "vsock"
+        raise ArgumentError, "saved #{phase} policy uses via :vsock. Rebuild the guest with libslirp"
+      end
       data["allow"].each { |name, port| network.allow(name, port: port) }
       data["deny"].each { |name, port| network.deny(name, port: port) }
       unless network.policies.fetch("runtime") == data
@@ -121,9 +122,6 @@ module Unspin
     # protocol, provision key and saved runtime settings.
     def serialize(policy)
       return unless policy
-      if policy[:via] == :vsock && policy[:allow].size > 256
-        raise ArgumentError, "too many vsock TCP listeners (maximum 256)"
-      end
       {"via" => policy[:via].to_s, "allow" => policy[:allow], "deny" => policy[:deny]}
     end
 
@@ -138,8 +136,12 @@ module Unspin
         @deny = []
       end
 
+      # Accept explicit libslirp in existing Unfiles and generated forks.
       def via(backend)
-        raise ArgumentError, "expected via :slirp or :vsock" unless BACKENDS.include?(backend)
+        if backend == :vsock
+          raise ArgumentError, "via :vsock is no longer supported. Remove it to use libslirp"
+        end
+        raise ArgumentError, "expected via :slirp" unless backend == :slirp
         raise ArgumentError, "duplicate via" if @via
         @via = backend
       end
@@ -152,10 +154,10 @@ module Unspin
         @deny << endpoint(host, port)
       end
 
-      def resolve(parent = {via: :slirp, allow: [], deny: []})
+      def resolve(parent = {allow: [], deny: []})
         deny = (parent[:deny] | @deny).sort
         allow = ((parent[:allow] | @allow) - deny).sort
-        {via: @via || parent[:via], allow: allow, deny: deny}
+        {via: :slirp, allow: allow, deny: deny}
       end
 
       private
