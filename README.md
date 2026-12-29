@@ -456,6 +456,10 @@ end
   user is root. Set `privileged: false` for the Alpine user. Make scripts
   safe to run more than once. A failed step stops the sequence and returns
   its status. Failure during startup also powers down the guest.
+- Use `vm.provision_cache.inputs = ["Gemfile.lock"]` to declare additional
+  files that influence provisioning. Paths are relative to the project.
+  The provision cache key includes their paths and contents. Declaring a
+  file does not copy it to the guest or change ordinary cold boots.
 - `up` on a running VM reports its status. `provision` reads the current
   scripts and leaves the VM running even on error. Restart for changes to
   the hostname or disk. `exec` passes individual arguments to a command as

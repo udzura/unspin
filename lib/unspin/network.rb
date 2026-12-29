@@ -76,6 +76,10 @@ module Unspin
 
     # Resolve after the full template has been evaluated. A declaration
     # after on_setup is inherited just like one before it.
+    def policies
+      {"runtime" => runtime_policy, "setup" => setup_policy}
+    end
+
     def runtime_policy
       @runtime&.resolve
     end
