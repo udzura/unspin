@@ -499,7 +499,7 @@ Unspin.configure do |config|
   config.vm.gc_full_interval = 8
   config.vm.persistent = true
   config.vm.provision :shell, inline: "echo ready > /etc/demo-state"
-  config.vm.provision :shell, path: "setup.sh", privileged: false
+  config.vm.provision :shell, path: "setup.sh", privileged: false, timeout: 1200
 end
 ```
 
@@ -524,6 +524,12 @@ end
   user is root. Set `privileged: false` for the Alpine user. Make scripts
   safe to run more than once. A failed step stops the sequence and returns
   its status. Failure during startup also powers down the guest.
+- Each provisioner has 600 seconds (10 minutes) to finish. Use `timeout:`
+  with a positive integer in seconds for a longer or shorter step. This
+  applies to both `inline:` and `path:`, including snapshot builds and
+  `unspin provision`. A timeout reports the step, exits with status 124
+  and skips later steps. Changing only the timeout keeps an existing
+  provision cache valid. It does not change the timeout for `unspin exec`.
 - Use `vm.provision_cache.inputs = ["Gemfile.lock"]` to declare additional
   files that influence provisioning. Paths are relative to the project.
   The provision cache key includes their paths and contents. Declaring a

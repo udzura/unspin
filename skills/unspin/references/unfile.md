@@ -131,6 +131,9 @@ the source tree, copy the inputs into a guest working directory first.
 - Use `vm.provision :shell` with exactly one of `inline:` or
   `path: "setup.sh"` relative to the project. These scripts run in order
   in the guest under `/bin/sh -eu -s`, as root unless `privileged: false`.
+  Each step gets 600 seconds. Set `timeout: 1200` for a 20-minute step.
+  Use a positive integer in seconds. A timeout returns 124 and skips
+  later steps. A timeout change alone does not invalidate the cache.
   Keep them repeatable. Check guest tool availability with `command -v`
   inside `sh` before assuming Bash, a language runtime or build tools.
 - `unspin validate` checks all templates. `validate --template checks`

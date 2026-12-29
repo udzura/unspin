@@ -514,11 +514,17 @@ Unspin.configure do |config|
   config.vm.image = "alpine"
   config.vm.persistent = true
   config.vm.provision :shell, inline: "echo booted > /etc/myapp"
-  config.vm.provision :shell, path: "setup.sh", privileged: false
+  config.vm.provision :shell, path: "setup.sh", privileged: false, timeout: 1200
 end
 ```
 
 この例では `Unfile` と同じディレクトリに `setup.sh` を用意する。プロビジョナーは毎回の起動時に記述順にゲストの `/bin/sh -eu -s` で実行される。既定は root、`privileged: false` の場合は一般ユーザー。起動中にスクリプトを直したら `unspin provision` で再実行できる。初回起動中にスクリプトが失敗した場合は停止し、終了コードを返す。
+
+待ち時間はプロビジョナーごとに既定で600秒（10分）。`inline:` と `path:` のどちらでも
+`timeout:` に正の整数を秒単位で指定できる。上の例では `setup.sh` だけが20分になる。
+スナップショット作成時と再実行時も同じ設定が適用される。タイムアウトすると該当する
+ステップを表示し、以降の処理を実行せず終了コード124を返す。待ち時間だけの変更では
+作成済みの provision キャッシュは無効にならない。`unspin exec` の待ち時間は変わらない。
 
 `persistent` は既定で `true`。`/home/user` 以下は既定の VM では `.unspin/data.ext4` に保存される。このディレクトリは Git に含めず、移動する前に必ずゲストを停止する。ゲストのネットワークや SSH の設定は不要。
 
