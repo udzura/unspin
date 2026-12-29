@@ -42,13 +42,14 @@ module Unspin
       command << kernel << rootfs
     end
 
-    # Spinel reads these before the compiled Ruby entry point runs.
+    # Apply runtime defaults before starting Spinel and Wardite.
     def self.environment(gc_full_interval: Config::DEFAULT_GC_FULL_INTERVAL)
       {
         # Only the selected template may opt in. Session sets this for its VM.
         "WARDITE_KWEMU_JIT" => nil,
         "SPINEL_WORKERS" => ENV.fetch("SPINEL_WORKERS", "2"),
         "WARDITE_MIR_WORKERS" => ENV.fetch("WARDITE_MIR_WORKERS", "1"),
+        "WARDITE_MIR_INTEGER_RUNS" => ENV.fetch("WARDITE_MIR_INTEGER_RUNS", "1"),
         "SPINEL_GC_HEADROOM_KB" => ENV.fetch("SPINEL_GC_HEADROOM_KB", "65536"),
         "SPINEL_GC_FULL_INTERVAL" => ENV.fetch("SPINEL_GC_FULL_INTERVAL", gc_full_interval.to_s)
       }
@@ -77,7 +78,7 @@ module Unspin
         raise "missing network relay. Reinstall unspin or run script/build-agent" unless File.size?(Agent::BINARY)
         options[:network_relay] = {agent: Agent::BINARY, via: policy[:via], allow: policy[:allow]}
       end
-      check_network unless policy && policy[:via] == :vsock
+      check_network
       options
     end
 
