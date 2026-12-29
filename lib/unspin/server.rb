@@ -57,7 +57,7 @@ module Unspin
         @boot_log = log
         progress("#{@config['cache_status']}\n") if @config["cache_status"]
         @guest = Guest.new(@config) { |line| progress(line) }
-        kernel = VM.prepare { |message| progress("#{message}\n") }
+        kernel = @guest.prepare
         progress("Loading #{File.basename(kernel)} and #{File.basename(@guest.rootfs)}\n")
         if (path = @config["restore"])
           label = @config["cache_status"] ? @config.fetch("from") : File.basename(path)

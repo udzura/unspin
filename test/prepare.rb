@@ -81,6 +81,20 @@ Dir.mktmpdir("unspin-prepare") do |dir|
     File.binwrite(layer, "corrupt")
     raise "accepted corrupted CA layer" unless prepare(cli, {}, success: false).last.include?("capath.cpio")
     File.binwrite(layer, archive)
+    # Exercise the separate disk path before the normal Alpine download.
+    other = File.join(dir, "alternate home")
+    script = 'puts Unspin::VM.prepare(rootfs: ARGV.fetch(0)) { |line| warn line }'
+    prepared = %w[first second].map do |disk|
+      env = {"UNSPIN_HOME" => other, "OFFLINE" => disk == "second" ? "1" : nil}
+      path = File.join(dir, "#{disk}.erofs")
+      File.write(path, disk)
+      out, err, status = Open3.capture3(env, RbConfig.ruby, "-I#{root}/lib", "-runspin/vm", "-e", script, path)
+      raise err unless status.success?
+      out.strip
+    end
+    raise "unexpected downloads" unless File.readlines("#{other}/fetches", chomp: true) == ["unkernel.wasm"]
+    raise "disk invalidated kernel" unless prepared.uniq.size == 1 && File.readlines("#{prepared.first}.calls").size == 1
+
     paths = 2.times.map { Thread.new { prepare(cli).first } }.map(&:value)
     wmir = paths.first
     raise "wrong initramfs" unless File.binread(wmir) == compiled

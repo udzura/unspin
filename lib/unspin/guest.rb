@@ -21,6 +21,10 @@ module Unspin
       @agent = Agent.new
     end
 
+    def prepare
+      VM.prepare(rootfs: @rootfs) { |line| @progress.call("#{line}\n") }
+    end
+
     def cold_boot(kernel, disk, log: nil, forwards: @config.fetch("forwards"))
       # Defer a foreground build's cancellation until we own the session
       # and can shut it down. Provisioners remain interruptible.
