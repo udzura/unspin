@@ -27,6 +27,7 @@ test/package build/dist/*.tar.gz
 | `libexec/bin/kwnet` | libslirp を使うネットワーク用ヘルパー |
 | `libexec/guest/unspin-agent` | unspin-images の固定リビジョンからビルドしたゲスト用の統計収集プログラム（AArch64 Linux） |
 | `libexec/guest/capath.cpio` | Alpine の CA ディレクトリと wget 用の ssl_client ラッパー |
+| `libexec/guest/distro.cpio` | unkernel の distro 起動用 kw-init、inittab、poweroff |
 
 `script/build-agent` はビルド時に Alpine の固定バージョンの minirootfs を検証して、配布用の CA アーカイブを生成する。
 `unspin prepare` はアーカイブの SHA-256 を検証し、コンパイル用の一時ファイル内で initramfs に追記する。

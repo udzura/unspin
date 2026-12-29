@@ -31,6 +31,10 @@ Dir.mktmpdir("unspin-prepare") do |dir|
   FileUtils.mkdir_p(File.dirname(layer))
   archive = "070701".b.ljust(104, "\0")
   File.binwrite(layer, archive)
+  distro = File.join(root, "build/guest/distro.cpio")
+  extra = "070701distro".b
+  File.binwrite(distro, extra)
+  source.sub!(/DISTRO_SHA256 = "[0-9a-f]{64}"/, %(DISTRO_SHA256 = "#{Digest::SHA256.hexdigest(extra)}"))
   # Cross the 127-byte section size boundary when appending a newc archive.
   header = "\0asm\1\0\0\0\0\2\1x\0".b
   initrd = "\x0funkernel.initrd070701\0\0".b
@@ -95,14 +99,34 @@ Dir.mktmpdir("unspin-prepare") do |dir|
     raise "unexpected downloads" unless File.readlines("#{other}/fetches", chomp: true) == ["unkernel.wasm"]
     raise "disk invalidated kernel" unless prepared.uniq.size == 1 && File.readlines("#{prepared.first}.calls").size == 1
 
+    raise "wrong distro archive" unless File.binread(prepared.first).end_with?(extra + tail)
+    File.binwrite(distro, "broken")
+    _, error, status = Open3.capture3({"UNSPIN_HOME" => other}, RbConfig.ruby, "-I#{root}/lib",
+                                     "-runspin/vm", "-e", script, "disk")
+    raise "ignored corrupt distro archive" if status.success? || !error.include?("distro.cpio")
+    File.binwrite(distro, extra)
+
     paths = 2.times.map { Thread.new { prepare(cli).first } }.map(&:value)
     wmir = paths.first
+    raise "reused alternate profile" if File.basename(File.dirname(wmir)) == File.basename(File.dirname(prepared.first))
     raise "wrong initramfs" unless File.binread(wmir) == compiled
     raise "modified download" unless File.binread(Dir["#{home}/images/*/unkernel.wasm"].fetch(0)) == kernel
     raise "duplicate compilation or wrong default" unless paths.uniq.size == 1 && File.read("#{wmir}.calls") == "65536 16\n"
     raise "unexpected state" if File.exist?(".unspin") || File.exist?("#{root}/build/images")
     raise "duplicate downloads" unless File.readlines("#{home}/fetches").size == 2
     raise "offline reuse" unless prepare(cli, {"OFFLINE" => "1"}).last.empty?
+    # Updating the distro archive must not invalidate the Alpine cache.
+    revised = extra + "more"
+    File.binwrite(distro, revised)
+    File.write(images, source.sub(Digest::SHA256.hexdigest(extra), Digest::SHA256.hexdigest(revised)))
+    out, err, status = Open3.capture3({"UNSPIN_HOME" => other, "OFFLINE" => "1"}, RbConfig.ruby,
+                                     "-I#{root}/lib", "-runspin/vm", "-e", script, "disk")
+    raise err unless status.success?
+    raise "stale distro cache" if out.strip == prepared.first || !File.binread(out.strip).end_with?(revised + tail)
+    raise "changed Alpine cache" unless prepare(cli, {"OFFLINE" => "1"}).first == wmir
+    File.write(images, source)
+    File.binwrite(distro, extra)
+
     alpine = Dir["#{home}/images/*/alpine.erofs"].fetch(0)
     File.write(alpine, "bad")
     raise "network failure ignored" unless prepare(cli, {"OFFLINE" => "1"}, success: false).last.include?("failed to fetch")

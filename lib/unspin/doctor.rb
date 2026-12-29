@@ -25,9 +25,11 @@ module Unspin
         raise "missing unspin-agent. Reinstall unspin or run script/setup" unless File.size?(Agent::BINARY)
         "unspin-agent available"
       end
-      check("capath.cpio") do
-        VM.capath_archive
-        "SHA-256 verified"
+      [[VM::CAPATH, Images::CAPATH_SHA256], [VM::DISTRO, Images::DISTRO_SHA256]].each do |path, digest|
+        check(File.basename(path)) do
+          VM.guest_archive(path, digest)
+          "SHA-256 verified"
+        end
       end
       check("Downloads") do
         raise "install curl for image downloads" unless system("curl", "--disable", "--version", out: File::NULL, err: File::NULL)

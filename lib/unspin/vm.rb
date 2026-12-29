@@ -25,7 +25,9 @@ module Unspin
       BINARY = File.join(ROOT, "build/bin/unspin-vm")
       KWNET = File.join(ROOT, "vendor/wardite-unkernel/build/kwnet")
     end
-    CAPATH = File.join(ROOT, BUNDLED ? "guest" : "build/guest", "capath.cpio")
+    GUEST_DIR = File.join(ROOT, BUNDLED ? "guest" : "build/guest")
+    CAPATH = File.join(GUEST_DIR, "capath.cpio")
+    DISTRO = File.join(GUEST_DIR, "distro.cpio")
     WASM = File.join(Images::DIRECTORY, "unkernel.wasm")
     ALPINE = File.join(Images::DIRECTORY, "alpine.erofs")
 
@@ -79,22 +81,21 @@ module Unspin
       options
     end
 
-    def self.cache_path
+    def self.cache_path(archive_sha = Images::CAPATH_SHA256)
       # Different VM builds must not replace each other's mapped kernels.
       key = Digest::SHA256.hexdigest(Digest::SHA256.file(BINARY).hexdigest +
-                                     Images::SHA256.fetch("unkernel.wasm") + Images::CAPATH_SHA256)
+                                     Images::SHA256.fetch("unkernel.wasm") + archive_sha)
       File.join(Images::HOME, "cache", key, "unkernel.wmir")
     end
 
-    def self.capath_archive
-      bytes = File.binread(CAPATH) if File.file?(CAPATH) && !File.symlink?(CAPATH)
-      return bytes if bytes && Digest::SHA256.hexdigest(bytes) == Images::CAPATH_SHA256
-      raise "missing or invalid capath.cpio. Reinstall unspin or run script/build-agent"
+    def self.guest_archive(path, digest)
+      bytes = File.binread(path) if File.file?(path) && !File.symlink?(path)
+      return bytes if bytes && Digest::SHA256.hexdigest(bytes) == digest
+      raise "missing or invalid #{File.basename(path)}. Reinstall unspin or run script/build-agent"
     end
 
-    def self.compile_kernel(path)
+    def self.compile_kernel(path, overlay)
       require_relative "initrd"
-      overlay = capath_archive
       Tempfile.create(["unkernel", ".wasm"], File.dirname(path)) do |file|
         file.binmode
         file.write(Initrd.append(File.binread(WASM), overlay))
@@ -116,16 +117,22 @@ module Unspin
         raise "invalid prepare lock" unless lock.stat.file? && lock.stat.nlink == 1
         raise "cannot lock image cache" unless lock.flock(File::LOCK_EX)
         downloads = ["unkernel.wasm"]
-        downloads << "alpine.erofs" if rootfs == ALPINE
+        if rootfs == ALPINE
+          downloads << "alpine.erofs"
+          archive, digest = CAPATH, Images::CAPATH_SHA256
+        else
+          archive, digest = DISTRO, Images::DISTRO_SHA256
+        end
         Images.prepare(downloads, &progress)
-        path = cache_path
+        overlay = guest_archive(archive, digest)
+        path = cache_path(digest)
         Images.private_directory(File.join(Images::HOME, "cache"))
         Images.private_directory(File.dirname(path))
         File.open("#{path}.sha256", flags, 0o600) do |stamp|
           raise "invalid kernel stamp" unless stamp.stat.file? && stamp.stat.nlink == 1
           return path if Images.valid?(path, stamp.read.strip)
           yield "Preparing unkernel.wmir..."
-          compile_kernel(path)
+          compile_kernel(path, overlay)
           stamp.rewind
           stamp.truncate(0)
           stamp.puts(Digest::SHA256.file(path).hexdigest)

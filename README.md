@@ -27,6 +27,7 @@ The package also includes a static AArch64 Linux collector in
 as the ordinary Alpine user after provisioning. With restricted networking it
 also starts a separate relay as guest root before provisioning or on restore.
 The Alpine CA directory and wget helper are in `libexec/guest/capath.cpio`.
+`libexec/guest/distro.cpio` contains the separate unkernel distro boot files.
 No guest package installation is needed.
 The project Unfile is still loaded at runtime.
 Continue at [First boot](#first-boot). See the [build and Homebrew release
@@ -59,8 +60,8 @@ export PATH="$PWD/exe:$PATH"
 ```
 
 The source CLI is `exe/unspin`. The setup script vendors the locked packages
-and builds `build/bin/unspin-vm`, `build/guest/unspin-agent` and
-`build/guest/capath.cpio`. The CA build uses Ruby with OpenSSL and tar to
+and builds `build/bin/unspin-vm`, `build/guest/unspin-agent`,
+`build/guest/capath.cpio` and `build/guest/distro.cpio`. The CA build uses Ruby with OpenSSL and tar to
 read the SHA-256-verified Alpine aarch64 minirootfs. Set `ALPINE_TARBALL`
 to the absolute path of a local copy to skip that download. The guest
 sources and Spinel runtime are pinned under `packaging/`. To reuse the
