@@ -124,6 +124,7 @@ Dir.mktmpdir("unspin-prepare") do |dir|
           config = JSON.parse(STDIN.gets)
           File.write("idle_gc", JSON.generate(config.fetch("idle_gc")))
           File.write("interval", ENV.fetch("SPINEL_GC_FULL_INTERVAL"))
+          File.write("integer_runs", ENV.fetch("WARDITE_MIR_INTEGER_RUNS"))
           puts JSON.generate("code" => 0)
           0
         end
@@ -138,13 +139,19 @@ Dir.mktmpdir("unspin-prepare") do |dir|
         end
       end
     RUBY
-    [["default", nil, "8"], ["worker", nil, "4096"], ["worker", "0", "0"]].each do |template, override, expected|
-      env = {"SPINEL_GC_FULL_INTERVAL" => override}
+    cases = [
+      ["default", nil, "8", nil],
+      ["worker", nil, "4096", "1"],
+      ["worker", "0", "0", "0"]
+    ]
+    cases.each do |template, override, expected, runs|
+      env = {"SPINEL_GC_FULL_INTERVAL" => override, "WARDITE_MIR_INTEGER_RUNS" => runs}
       out, err, status = Open3.capture3(env, cli, "up", "--quiet", "--template", template, "--name", template)
       raise "#{out}#{err}" unless status.success?
       raise "wrong GC interval for #{template}" unless File.read("interval") == expected
+      raise "wrong integer runs setting for #{template}" unless File.read("integer_runs") == (runs || "1")
       raise "wrong idle GC for #{template}" unless File.read("idle_gc") == (template == "worker").to_s
     end
   end
 end
-puts "Verified downloads, concurrent preparation, cache invalidation and GC settings OK"
+puts "Verified downloads, concurrent preparation, cache invalidation and VM settings OK"

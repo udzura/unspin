@@ -543,6 +543,15 @@ end
   Check `.unspin/host.log` for startup errors. Keep this directory out of git.
   Halt every VM before moving a project or working with its disks.
 
+### Wardite integer instructions
+
+By default, Wardite's interpreter batches integer instructions when running
+the guest kernel. This works with both JITs off. To disable batching, run
+`WARDITE_MIR_INTEGER_RUNS=0 unspin up`. For a running VM, use
+`WARDITE_MIR_INTEGER_RUNS=0 unspin restart`. The setting is read at launch
+and is not stored in snapshots. Separate kwwasi workers keep Wardite's
+defaults.
+
 ### Enable the experimental kwemu JIT
 
 ```ruby
