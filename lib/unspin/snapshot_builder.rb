@@ -11,25 +11,29 @@ module Unspin
     end
 
     def build(name)
-      VM.check_build
-      VM.check_network if Network.nic?(@config.fetch("network"))
       Instance.directory?(STATE, create: true)
       target = Snapshots.path(name, create: true)
       check_unused(target)
+      stage(Snapshots::DIRECTORY) do |staged|
+        Snapshots.verify_path(staged)
+        check_unused(target)
+        File.rename(staged, target)
+      end
+    end
+
+    # Only hand off a completed save after shutdown. The owner of the
+    # private store verifies and renames it before this block returns.
+    def stage(directory)
+      VM.check_build
+      VM.check_network if Network.nic?(@config.fetch("network"))
       # Install both explicitly so an interrupted build unwinds the guest
       # and the private directory even when the launcher resets SIGINT.
       interrupt = Signal.trap("INT") { Thread.main.raise Interrupt }
       terminate = Signal.trap("TERM") { Thread.main.raise Interrupt }
-      Dir.mktmpdir(".provision-", Snapshots::DIRECTORY) do |dir|
+      Dir.mktmpdir(".provision-", directory) do |dir|
         staged = File.join(dir, "snapshot")
         result = capture(dir, staged)
-        return result unless result.fetch("code").zero?
-
-        # Only publish a complete, restorable save after the guest exits.
-        # Another writer may have claimed the name while we provisioned.
-        Snapshots.verify_path(staged)
-        check_unused(target)
-        File.rename(staged, target)
+        yield staged if result.fetch("code").zero?
         result
       end
     ensure
