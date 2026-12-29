@@ -149,9 +149,6 @@ module Unspin
       if !@forwards.empty? && !Network.nic?(device)
         raise ArgumentError, "port forwarding requires config.vm.network :enabled or :restricted"
       end
-      if !@forwards.empty? && network.runtime_policy&.fetch(:via) == :vsock
-        raise ArgumentError, "port forwarding requires via :slirp at runtime"
-      end
       {"name" => name, "image" => image, "persistent" => persistent,
        "gc_full_interval" => gc_full_interval, "idle_gc" => idle_gc,
        "kwemu_jit" => kwemu_jit, "wasi" => wasi, "wasi_cache" => wasi_cache,

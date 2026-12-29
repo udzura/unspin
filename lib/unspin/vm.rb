@@ -75,7 +75,7 @@ module Unspin
         raise "missing network relay. Reinstall unspin or run script/build-agent" unless File.size?(Agent::BINARY)
         options[:network_relay] = {agent: Agent::BINARY, via: policy[:via], allow: policy[:allow]}
       end
-      check_network unless policy && policy[:via] == :vsock
+      check_network
       options
     end
 

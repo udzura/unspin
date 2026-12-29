@@ -58,9 +58,9 @@ TCPServer.open("127.0.0.1", 0) do |listener|
     end
   end
   connect = ->(_host, _port) { TCPSocket.new("127.0.0.1", listener.local_address.ip_port) }
-  relay = {agent: ENV.fetch("UNSPIN_AGENT"), via: :vsock, connect: connect,
+  relay = {agent: ENV.fetch("UNSPIN_AGENT"), via: :slirp, connect: connect,
            allow: [["origin.test", 443], ["wrong.test", 443]]}
-  Wardite::Unkernel.boot(net: true, network_relay: relay, host_command: ARGV) do |vm|
+  Wardite::Unkernel.boot(net: true, network_relay: relay, kwnet_path: ENV["KWNET_PATH"], host_command: ARGV) do |vm|
     dir = "/usr/lib/unspin/certs"
     roots = OpenSSL::X509::Certificate.load(guest(vm, "cat", "/etc/ssl/cert.pem"))
     certs = OpenSSL::X509::Certificate.load(guest(vm, "sh", "-ec", "cat #{dir}/*"))

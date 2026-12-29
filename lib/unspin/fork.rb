@@ -54,7 +54,6 @@ module Unspin
 
       policy = @settings.fetch("network_policies").fetch("runtime")
       file.puts "  config.vm.network :restricted do |net|"
-      file.puts "    net.via :#{policy.fetch('via')}"
       %w[allow deny].each do |rule|
         policy.fetch(rule).each do |host, port|
           file.puts "    net.#{rule} #{host.dump}, port: #{port}"

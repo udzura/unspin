@@ -432,7 +432,6 @@ Unspin.configure do |config|
   config.vm.network :restricted do |net|
     net.allow "api.github.com", port: 443
     net.on_setup do |setup|
-      setup.via :vsock
       setup.deny "api.github.com", port: 443
       setup.allow "rubygems.org", port: 443
       setup.allow "index.rubygems.org", port: 443
@@ -448,8 +447,10 @@ end
 
 - `on_setup` はトップレベル全体を継承する。後から書いたルールも対象で、同じホスト名と
   TCP ポートなら `deny` が優先される。ホスト名は大文字小文字を区別せず完全一致で指定する。
-- `via` の既定値は `:slirp`。上の例ではセットアップ中だけ `:vsock` に切り替わる。
-  `on_setup` を省略すると両フェーズの設定が同じになる。いずれかの実効設定を変えると
+- セットアップ中も通常実行時も libslirp を使う。開発版の `via :vsock` は削除し、
+  通常実行用に vsock を保存した snapshot とインスタンスは作り直す。
+  既存の `via :slirp` は省略できる。DNS の中継には引き続き vsock を使う。
+- `on_setup` を省略すると両フェーズの設定が同じになる。いずれかの実効設定を変えると
   キャッシュキーが変わる。
 - `on_setup` を使うのは `provision --snapshot NAME` とキャッシュ作成時の一時 VM だけ。
   通常の `up` は provision 中も通常権限で動き、`provision --target NAME` は起動中の
@@ -463,7 +464,7 @@ end
 外向き通信を許可せずに TCP サービスを公開するには `config.vm.network :restricted` に加えて
 `config.vm.forward guest: 3000, host: 8080` と書く。ゲストで
 `0.0.0.0:3000` に待ち受けると、ホストの `127.0.0.1:8080` から接続できる。
-`forward` は `:enabled` または通常実行が `:slirp` の `:restricted` で使える。
+`forward` は `:enabled` または `:restricted` で使える。
 一時 VM はホストのポートを確保しない。
 固定のホスト側ポートは重複させずに複数指定できる。
 

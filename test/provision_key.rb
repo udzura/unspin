@@ -101,22 +101,18 @@ Dir.mktmpdir("unspin-key") do |dir|
     end
     base = fingerprint.call { |net| net.allow "api.example", port: 443 }
     same = fingerprint.call do |net|
-      net.on_setup {}
+      net.on_setup { |setup| setup.via :slirp }
       net.allow "API.example", port: 443
       net.allow "api.example", port: 443
     end
     raise "non-canonical policy" unless base == same
     changed = fingerprint.call { |net| net.allow "api.example", port: 80 }
     raise "ignored runtime policy" if base == changed
-    [:deny, :via].each do |rule|
-      modified = fingerprint.call do |net|
-        net.allow "api.example", port: 443
-        net.on_setup do |setup|
-          rule == :via ? setup.via(:vsock) : setup.deny("api.example", port: 443)
-        end
-      end
-      raise "ignored #{rule}" if modified == base
+    modified = fingerprint.call do |net|
+      net.allow "api.example", port: 443
+      net.on_setup { |setup| setup.deny("api.example", port: 443) }
     end
+    raise "ignored setup deny" if modified == base
   end
 end
 puts "Provision identities, evaluated scripts, declared files and effective network policies OK"
