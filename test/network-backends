@@ -1,0 +1,19 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "integration"
+require_relative "../lib/unspin/vm"
+
+# Exercise the pinned controller with the same VM and kwnet as this CLI.
+# The Unfile still rejects :restricted until name-based rules are enforced.
+vm = Unspin::VM::BINARY
+helper = Unspin::VM::KWNET
+unless File.identical?(CLI, Unspin::COMMAND)
+  bin = File.expand_path("../libexec/bin", File.dirname(File.realpath(CLI)))
+  vm = File.join(bin, "unspin-vm")
+  helper = File.join(bin, "kwnet")
+end
+
+kernel = run("prepare").lines.first.delete_prefix("Ready to boot with ").strip
+test = File.join(Unspin::ROOT, "vendor/wardite-unkernel/script/test-restricted")
+exec Unspin::VM.environment.merge("KWNET_PATH" => helper), RbConfig.ruby, test, vm, kernel, Unspin::VM::ALPINE

@@ -9,5 +9,5 @@ requested = "main"
 [lock.wardite-unkernel]
 version = "0.4.1"
 git = "https://github.com/udzura/wardite-unkernel.git"
-ref = "475be35d3662392e63de3e21166c7679c3d8b8f6"
-requested = "main"
+ref = "695e6a4b37487140f66daa9e97d89e242e4840c5"
+requested = "codex/restricted-network"

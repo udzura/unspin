@@ -99,7 +99,7 @@ MIR のバイトコード・命令・メタデータは使用中の配列要素�
 
 ## kwemu と kwwasi の値を読む
 
-既定では両機能とも無効で、`kwemu` は `JIT off`（`kwemu.enabled` が `false`）、`kwwasi` は `Service off`（`kwwasi` が `null`）になる。計測してもこれらの機能は有効にならない。以下は [wardite-unkernel の機能](https://github.com/udzura/wardite-unkernel/blob/475be35d3662392e63de3e21166c7679c3d8b8f6/README.md#inspect-vm-memory) が有効なときの読み方。
+既定では両機能とも無効で、`kwemu` は `JIT off`（`kwemu.enabled` が `false`）、`kwwasi` は `Service off`（`kwwasi` が `null`）になる。計測してもこれらの機能は有効にならない。以下は [wardite-unkernel の機能](https://github.com/udzura/wardite-unkernel/blob/695e6a4b37487140f66daa9e97d89e242e4840c5/README.md#inspect-vm-memory) が有効なときの読み方。
 
 ### kwemu が生成したコード
 
