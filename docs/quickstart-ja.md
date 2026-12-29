@@ -93,6 +93,12 @@ unspin memory-inspect --target web --watch --json
 
 既定では kwemu JIT と kwwasi は無効で、表には `off`、JSON には `kwemu.enabled` が `false`、`kwwasi` が `null` と表示される。
 
+## 整数命令の一括実行
+
+unspin では、ゲストカーネルを実行する Wardite のインタプリタで整数命令の一括実行を既定で有効にしている。kwemu JIT と Wardite の MIR JIT はどちらも既定で無効のまま。別プロセスで動く kwwasi ワーカーには Wardite の既定値が適用される。
+
+一括実行を無効にして起動するには `WARDITE_MIR_INTEGER_RUNS=0 unspin up` を使う。起動済みの VM には `WARDITE_MIR_INTEGER_RUNS=0 unspin restart` で反映する。設定はスナップショットには保存されず、復元時も起動時の環境変数に従う。
+
 ## kwemu JIT を試す
 
 ```ruby
