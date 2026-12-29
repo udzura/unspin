@@ -32,6 +32,11 @@ in_project do
   raise "#{status}: #{out}#{err}" unless status.exitstatus == 17 && out == "failed\n" && err.include?("Provisioner 1 failed")
   raise "published a failure" unless entries.empty? && run("ps", "--json").strip == "[]"
 
+  File.write("Unfile", 'Unspin.configure { |c| c.vm.provision :shell, inline: "sleep 5", timeout: 1 }')
+  _, err, status = Open3.capture3(CLI, "up", "--quiet", "--fast-provision")
+  raise "#{status}: #{err}" unless status.exitstatus == 124 && err.include?("Provisioner 1 timed out after 1s")
+  raise "published a timeout" unless entries.empty? && run("ps", "--json").strip == "[]"
+
   File.write("Unfile", <<~'RUBY')
     Unspin.configure do |c|
       c.vm.persistent = false

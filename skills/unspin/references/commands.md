@@ -50,7 +50,7 @@ saved boot settings for `up` and `restart` and skip automatic provisioning.
 | `unspin provision --target web-a` | Running | Rerun the template's scripts in order. The first failure stops the sequence and leaves the VM running. During startup a provisioner failure powers it down. |
 | `unspin restart --target web-a --quiet` | Existing, running or stopped | Cold boot with the disk retained. This interrupts running work and applies changes to an ordinary VM's boot configuration. |
 | `unspin halt --target web-a` | Running or stopped | Sync and power off. Already stopped is a success. `unspin stop --target web-a` is equivalent. |
-| `unspin destroy --target web-a` | Running or stopped | Stop and permanently delete this VM's disk, metadata and logs. Snapshots remain. Confirm with `yes` at a terminal. Use `--force` only for authorized noninteractive deletion. |
+| `unspin rm --target web-a` | Running or stopped | Stop and permanently delete this VM's disk, metadata and logs. The name leaves `ps` and can be reused. Snapshots remain. Confirm with `yes` at a terminal. Use `--force` only for authorized noninteractive deletion. `delete` and `destroy` are equivalent. |
 
 ## Run a command or transfer a file
 
