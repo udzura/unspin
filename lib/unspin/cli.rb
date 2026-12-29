@@ -374,6 +374,7 @@ module Unspin
       @instance.check_unused!
       template = @template || "default"
       config = Unspin.read_config(template).merge("template" => template, "quiet" => quiet)
+      raise ArgumentError, "Debian does not support --fast-provision" if config["image"] == Debian::NAME
       VM.check_build
       VM.network_options(config)
       ENV.update(VM.environment(gc_full_interval: config.fetch("gc_full_interval")))
@@ -463,6 +464,12 @@ module Unspin
       end
       VM.check_build
       VM.network_options(config)
+      if config["image"] == Debian::NAME
+        # Fail before stopping a running target. Guest.prepare checks again
+        # in the daemon, and the foreground builder uses that same path.
+        Debian.verify_disk!
+        VM.guest_archive(VM::DISTRO, Images::DISTRO_SHA256)
+      end
       with_stopped_vm {} if restart
       local, remote = UNIXSocket.pair
       log = File.open(@instance.log, File::WRONLY | File::CREAT | File::APPEND | File::NOFOLLOW, 0o600)
@@ -470,7 +477,7 @@ module Unspin
       pid = Process.spawn(env, COMMAND, "__serve", in: remote, out: remote, err: log)
       remote.close
       log.close
-      warn BootLog.heading(config.fetch("name")) unless quiet
+      warn BootLog.heading(config.fetch("name"), config.fetch("image")) unless quiet
       local.puts(JSON.generate(config.merge("restore" => restore, "instance" => @instance.name)))
       result = receive(local, quiet: quiet)
       Process.wait(pid) unless result.zero?

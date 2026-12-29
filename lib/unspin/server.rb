@@ -53,7 +53,7 @@ module Unspin
 
     def start_guest
       name = @config.fetch("name")
-      BootLog.record(@instance.boot_log, name) do |log|
+      BootLog.record(@instance.boot_log, name, @config.fetch("image")) do |log|
         @boot_log = log
         progress("#{@config['cache_status']}\n") if @config["cache_status"]
         @guest = Guest.new(@config) { |line| progress(line) }
@@ -135,7 +135,7 @@ module Unspin
       # The guest powered off on its own console.
     end
 
-    # Alpine init respawns the hvc0 login after logout. Tracking its PID
+    # Guest init respawns the hvc0 login after logout. Tracking its PID
     # keeps the console attached when a nested shell exits.
     LOGIN_PID = <<~'SH'
       for pid in $(cat /proc/1/task/1/children); do

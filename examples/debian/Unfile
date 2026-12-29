@@ -1,0 +1,13 @@
+# -*- mode: ruby -*- vim: ft=ruby
+Unspin.configure do |config|
+  config.vm.name = "debian-demo"
+  config.vm.image = "debian-trixie-slim"
+  config.vm.persistent = false
+  config.vm.network :disabled
+
+  config.vm.provision :shell, privileged: false, inline: <<~SH
+    test "$(id -u)" = 1000
+    echo "Debian $(cat /etc/debian_version) ($(dpkg --print-architecture))" > /home/user/welcome.txt
+    cat /home/user/welcome.txt
+  SH
+end

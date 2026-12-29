@@ -5,6 +5,45 @@
 This example is specific to Debian 13.7. It does not resolve tags, apply
 multiple layers or run a container entrypoint.
 
+## Try it
+
+Use the CLI built from this checkout. From the repository root, follow
+[Setup](../../README.md#setup), then run these commands in the same shell.
+
+```sh
+export UNSPIN_HOME="$(mktemp -d)"
+./examples/debian/prepare
+./examples/debian/verify
+```
+
+The verification script boots a disposable project, checks the resident
+agent UID and provisioned file, then provisions and restores a named
+snapshot. The final line should end in `shutdown OK`. It removes the
+temporary project and leaves the disk and kernel in `$UNSPIN_HOME`.
+Set `UNSPIN_CLI` to the absolute path of a matching packaged binary to
+test it instead of the source CLI.
+
+To explore manually, stay in that shell and use a fresh project.
+
+```sh
+export PATH="$PWD/exe:$PATH"
+demo=$(mktemp -d)
+cp examples/debian/Unfile "$demo"
+cd "$demo"
+unspin up
+unspin exec cat /home/user/welcome.txt
+unspin exec dpkg --print-architecture
+unspin exec id
+unspin sudo cat /run/kw-base
+unspin halt
+```
+
+Keep `persistent = false` and `network :disabled`. Shares, WASI and
+`--fast-provision` are unavailable for this profile. See the
+[Japanese implementation notes](../../docs/debian-ja.md) for tests and limits.
+
+## Disk build
+
 You need Python 3.9+, curl, tar, shasum and the build tools for erofs-utils
 (C compiler, make, autoconf, automake, libtool and pkg-config).
 On macOS install the Command Line Tools and `brew install autoconf automake libtool pkgconf`.
