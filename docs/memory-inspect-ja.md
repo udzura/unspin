@@ -88,7 +88,7 @@ Wardite は Wasm の関数を中間表現（MIR）に変換して実行する。
 | WMIR mapping | `wmir_mapped_bytes` | `unkernel.wmir` を読み取り専用でメモリにマップした範囲。ヘッダー、索引、関数レコード、元の Wasm を含む。 |
 | of which records | `wmir_record_bytes` | マップした範囲のうち、保存済みの関数レコードが占める部分。例の **76.2 MiB は 89.3 MiB に含まれる**。 |
 
-MIR のバイトコード・命令・メタデータは使用中の配列要素を 1 個 8 バイトとして数えた論理サイズ。オブジェクトのヘッダー、配列の空き容量、アロケータの管理領域などは含まない。WMIR も、マップした全ページが常に RAM にあるとは限らない。[Wardite の計測仕様](https://github.com/udzura/wardite/blob/b43a117443dc448be13b899a02076320bdbcd109/docs/memory-stats.md) に各項目の集計範囲がある。
+MIR のバイトコード・命令・メタデータは使用中の配列要素を 1 個 8 バイトとして数えた論理サイズ。オブジェクトのヘッダー、配列の空き容量、アロケータの管理領域などは含まない。WMIR も、マップした全ページが常に RAM にあるとは限らない。[Wardite の計測仕様](https://github.com/udzura/wardite/blob/89de2cf6739c844387efa505d0d17f6b43be446e/docs/memory-stats.md) に各項目の集計範囲がある。
 
 ## Images で起動用イメージの大きさを見る
 
@@ -99,7 +99,7 @@ MIR のバイトコード・命令・メタデータは使用中の配列要素�
 
 ## kwemu と kwwasi の値を読む
 
-既定では両機能とも無効で、`kwemu` は `JIT off`（`kwemu.enabled` が `false`）、`kwwasi` は `Service off`（`kwwasi` が `null`）になる。計測してもこれらの機能は有効にならない。以下は [wardite-unkernel の機能](https://github.com/udzura/wardite-unkernel/blob/612bf277655ef0c436db8326cbbd788b0cb309c0/README.md#inspect-vm-memory) が有効なときの読み方。
+既定では両機能とも無効で、`kwemu` は `JIT off`（`kwemu.enabled` が `false`）、`kwwasi` は `Service off`（`kwwasi` が `null`）になる。計測してもこれらの機能は有効にならない。以下は [wardite-unkernel の機能](https://github.com/udzura/wardite-unkernel/blob/5a8b831c964a525a7adbb03b19803d3baf9c82a6/README.md#inspect-vm-memory) が有効なときの読み方。
 
 ### kwemu が生成したコード
 

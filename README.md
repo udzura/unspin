@@ -5,7 +5,7 @@ console, run commands over vsock and shut it down from the same directory.
 
 [日本語の手順](docs/quickstart-ja.md) · [Example Unfile](examples/alpine/Unfile)
 
-[Fluxpinel](https://github.com/matz/spinel/tree/77dfbc2081cee73957a1446cab9279d935549f6a/fluxpinel)
+[Fluxpinel](https://github.com/matz/spinel/tree/fbb5236f9730096b16dae15beeb9824aa855dddf/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
 [wardite-unkernel](https://github.com/udzura/wardite-unkernel)
 and [Wardite](https://github.com/udzura/wardite) into one
@@ -44,7 +44,7 @@ Linux builds can also use the Zig download pinned in unspin-images.
 ```sh
 git clone https://github.com/matz/spinel.git spinel-unspin
 cd spinel-unspin
-git checkout 77dfbc2081cee73957a1446cab9279d935549f6a
+git checkout fbb5236f9730096b16dae15beeb9824aa855dddf
 make deps
 make -j4 fluxpinel
 export PATH="$PWD/bin:$PATH"
@@ -262,7 +262,7 @@ Pipes receive complete tables, or one flushed JSON object per line with
 `--watch --json`. Ctrl+C stops the client and leaves the VM running.
 
 JSON includes the instance `name`, a `guest` object and the four sections from
-[`Session#memory_stats`](https://github.com/udzura/wardite-unkernel/blob/612bf277655ef0c436db8326cbbd788b0cb309c0/README.md#inspect-vm-memory).
+[`Session#memory_stats`](https://github.com/udzura/wardite-unkernel/blob/5a8b831c964a525a7adbb03b19803d3baf9c82a6/README.md#inspect-vm-memory).
 Sizes are integer bytes. The table formats them in binary units.
 
 - `kernel` covers guest-visible linear memory, prepared and pending functions,
@@ -583,7 +583,7 @@ unspin halt
 Check `kwwasi.workers.last_exit` after a command completes. Apply Unfile
 changes with `unspin restart`. Snapshots and forks retain the setting.
 Run active WASI commands again after restoring a snapshot. See the
-[supported WASI profile](https://github.com/udzura/wardite-unkernel/blob/612bf277655ef0c436db8326cbbd788b0cb309c0/README.md#run-a-wasi-command-inside-linux)
+[supported WASI profile](https://github.com/udzura/wardite-unkernel/blob/5a8b831c964a525a7adbb03b19803d3baf9c82a6/README.md#run-a-wasi-command-inside-linux)
 for supported calls and worker limits.
 
 ### Cache repeated WASI commands
@@ -682,8 +682,8 @@ The macOS package includes the kwnet helper. For a source build, install
 libslirp 4.9 or later and pkg-config (on macOS, `brew install libslirp pkgconf`)
 before setup, or run `script/build-network` afterwards. Run `test/network`
 to check both the disabled default and the guest DHCP and DNS settings.
-Run `test/network-backends` to exercise the [host backends](https://github.com/udzura/wardite-unkernel/blob/612bf277655ef0c436db8326cbbd788b0cb309c0/README.md#restrict-the-host-network-backend)
-and the [DNS and TCP relay](https://github.com/udzura/wardite-unkernel/blob/612bf277655ef0c436db8326cbbd788b0cb309c0/README.md#resolve-approved-names-and-switch-transports)
+Run `test/network-backends` to exercise the [host backends](https://github.com/udzura/wardite-unkernel/blob/5a8b831c964a525a7adbb03b19803d3baf9c82a6/README.md#restrict-the-host-network-backend)
+and the [DNS and TCP relay](https://github.com/udzura/wardite-unkernel/blob/5a8b831c964a525a7adbb03b19803d3baf9c82a6/README.md#resolve-approved-names-and-switch-transports)
 against local servers. The guest agent relays DNS over vsock. The host assigns
 virtual IPv4 addresses and checks each connection against the current policy.
 The tests switch between vsock and restricted libslirp across restores, check

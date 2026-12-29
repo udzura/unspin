@@ -5,4 +5,4 @@ sources = ["native/activity_monitor.c"]
 
 [dependencies]
 wardite = { git = "https://github.com/udzura/wardite.git", ref = "main" }
-wardite-unkernel = { git = "https://github.com/udzura/wardite-unkernel.git", ref = "codex/network-relay" }
+wardite-unkernel = { git = "https://github.com/udzura/wardite-unkernel.git", ref = "main" }
