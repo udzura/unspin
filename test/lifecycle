@@ -36,6 +36,22 @@ end
 
 Dir.mktmpdir("unspin") do |project|
   Dir.chdir(project) do
+    File.write("unfile", 'raise "unexpected unfile"')
+    run "up", code: 1, match: /no Unfile here/
+    File.unlink("unfile")
+
+    # Add higher-priority names last. The two .rb files can only coexist
+    # on case-sensitive filesystems.
+    %w[unfile.rb Unfile.rb Unfile].each do |name|
+      File.unlink(name) if File.exist?(name)
+      File.write(name, 'raise "loaded #{File.basename(__FILE__)}"')
+      run "up", code: 1, match: /loaded #{Regexp.escape(name)}$/
+    end
+  end
+end
+
+Dir.mktmpdir("unspin") do |project|
+  Dir.chdir(project) do
     run "validate", code: 1
     run "status", match: /stopped/
     run "init"

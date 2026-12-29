@@ -107,6 +107,17 @@ in_project do
     run "destroy", "--force", "--target", "jobs"
     raise "deleted another VM" unless instances.keys.sort == %w[default foobar]
     raise "lost sibling" unless run("exec", "hostname") == "web\n"
+
+    run "halt"
+    %w[delete rm].each do |command|
+      error = run command, "--target", "foobar", success: false
+      raise error unless error.include?("#{command} needs confirmation") && error.include?("--force")
+    end
+    raise "lost stopped VM" unless instances.fetch("foobar")["state"] == "stopped"
+    run "delete", "--target", "default", "--force"
+    raise "wrong target" unless instances.keys == ["foobar"] && File.file?(".unspin/vms/foobar/data.ext4")
+    run "rm", "--force"
+    raise "incomplete removal" unless instances.empty? && !File.exist?(".unspin/vms/foobar")
   ensure
     ENV.delete("UNSPIN_VM")
     %w[foobar jobs].each { |id| run "halt", "--target", id }

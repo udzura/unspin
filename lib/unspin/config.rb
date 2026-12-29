@@ -14,6 +14,7 @@ module Unspin
 
   class Config
     DEFAULT_GC_FULL_INTERVAL = 16
+    DEFAULT_PROVISION_TIMEOUT = 600
 
     attr_accessor :image, :name, :persistent, :gc_full_interval, :idle_gc
     attr_accessor :kwemu_jit, :wasi, :wasi_cache
@@ -116,15 +117,18 @@ module Unspin
       @share_target = guest
     end
 
-    def provision(kind, inline: nil, path: nil, privileged: true)
+    def provision(kind, inline: nil, path: nil, privileged: true, timeout: DEFAULT_PROVISION_TIMEOUT)
       raise ArgumentError, "only :shell provisioning is supported" unless kind.to_s == "shell"
       raise ArgumentError, "use exactly one of inline: or path:" unless inline.nil? != path.nil?
       unless privileged == true || privileged == false
         raise ArgumentError, "privileged: must be true or false"
       end
+      unless timeout.is_a?(Integer) && timeout.positive?
+        raise ArgumentError, "provision timeout must be a positive integer in seconds"
+      end
       script = path.nil? ? inline : File.read(path)
       raise ArgumentError, "expected a non-empty shell script" unless script.is_a?(String) && !script.strip.empty?
-      @scripts << {"script" => script, "user" => privileged ? "0" : ""}
+      @scripts << {"script" => script, "user" => privileged ? "0" : "", "timeout" => timeout}
     end
 
     def settings
@@ -153,9 +157,6 @@ module Unspin
       end
       if !@forwards.empty? && !Network.nic?(device)
         raise ArgumentError, "port forwarding requires config.vm.network :enabled or :restricted"
-      end
-      if !@forwards.empty? && network.runtime_policy&.fetch(:via) == :vsock
-        raise ArgumentError, "port forwarding requires via :slirp at runtime"
       end
       {"name" => name, "image" => image, "persistent" => persistent,
        "gc_full_interval" => gc_full_interval, "idle_gc" => idle_gc,
@@ -203,9 +204,12 @@ module Unspin
   end
 
   def self.read_config(template = "default", validate: false)
-    raise ArgumentError, "no Unfile here. Run unspin init first" unless File.file?("Unfile")
+    # File.file?("Unfile") alone also matches "unfile" on case-insensitive hosts.
+    entries = Dir.children(".")
+    path = %w[Unfile Unfile.rb unfile.rb].find { |name| entries.include?(name) && File.file?(name) }
+    raise ArgumentError, "no Unfile here. Run unspin init first" unless path
     @config = nil
-    load File.expand_path("Unfile")
+    load File.expand_path(path)
     raise ArgumentError, "missing Unspin.configure block" unless @config
     @config.validate if validate
     @config.resolve(template)

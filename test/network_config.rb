@@ -32,7 +32,6 @@ end
 network = Unspin::Network.new(:restricted) do |net|
   net.allow "api.github.com", port: 443
   net.on_setup do |n|
-    n.via :vsock
     n.deny "api.github.com", port: 443
     n.allow "api.github.com", port: 443
     n.allow "rubygems.org", port: 443
@@ -48,7 +47,7 @@ network = Unspin::Network.new(:restricted) do |net|
 end
 runtime = {via: :slirp, allow: [["api.github.com", 80], ["api.github.com", 443], ["github.com", 443]],
            deny: [["blocked.example", 80]]}
-setup = {via: :vsock, allow: [["api.github.com", 80], ["github.com", 443], ["index.rubygems.org", 443],
+setup = {via: :slirp, allow: [["api.github.com", 80], ["github.com", 443], ["index.rubygems.org", 443],
                             ["rubygems.org", 443]], deny: [["api.github.com", 443], ["blocked.example", 80]]}
 raise network.setup_policy.inspect unless network.setup_policy == setup
 raise network.runtime_policy.inspect unless network.runtime_policy == runtime
@@ -62,7 +61,8 @@ saved = source["network_policies"]["runtime"]
 raise "restored setup" unless restored["network_policies"] == {"runtime" => saved, "setup" => saved}
 rejects { Unspin::Config.from_settings(source.except("network_policies"), []) }
 rejects { Unspin::Config.from_settings(source.merge("network" => true), []) }
-[nil, {}, saved.merge("via" => "nat"), saved.merge("allow" => [["a.test", 0]]),
+[nil, {}, saved.except("via"), saved.merge("via" => "nat"), saved.merge("via" => "vsock"),
+ saved.merge("allow" => [["a.test", 0]]),
  saved.merge("allow" => [["a.test", 80, 443]]), saved.merge("allow" => saved["deny"]),
  saved.merge("deny" => nil), saved.merge("unknown" => 1)].each do |bad|
   rejects { Unspin::Config.from_settings(source.merge("network_policies" => {"runtime" => bad}), []) }
@@ -73,21 +73,15 @@ rejects do
     net.on_setup { |n| n.deny "h1.test", port: 80; n.allow "extra.test", port: 80 }
   end.policies
 end
-rejects do
-  Unspin::Network.new(:restricted) do |net|
-    net.on_setup do |setup|
-      setup.via :vsock
-      257.times { |i| setup.allow "one.test", port: i + 1 }
-    end
-  end.policies
-end
+rejects { Unspin::Network.new(:restricted) { |net| net.via :vsock } }
+rejects { Unspin::Network.new(:restricted) { |net| net.on_setup { |s| s.via :vsock } } }
 
 inherited = Unspin::Network.new(:restricted)
 raise unless inherited.setup_policy == {via: :slirp, allow: [], deny: []}
-inherited.via :vsock
+inherited.via :slirp
 inherited.allow "github.com", port: 443
 raise unless inherited.runtime_policy == inherited.setup_policy
-inherited.on_setup {}
+inherited.on_setup { |setup| setup.via :slirp }
 raise unless inherited.runtime_policy == inherited.setup_policy
 rejects { inherited.on_setup {} }
 rejects { inherited.via :slirp }

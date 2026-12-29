@@ -5,7 +5,7 @@ require_relative "vm"
 require_relative "instance"
 
 module Unspin
-  VERSION = "0.3.2"
+  VERSION = "0.3.3"
 
   class CLI
     HELP = <<~TEXT
@@ -26,7 +26,8 @@ module Unspin
         restore NAME    Replace the VM and its disk with the saved state
         fork NAME [--name INSTANCE] [--forward HOST:GUEST]   Start a new instance
         fork NAME DIR [--forward HOST:GUEST]    Start a copy in a new directory
-        destroy [--force]   Stop the VM and delete this instance's disk and logs
+        destroy, delete, rm [--force]
+                        Stop the VM and permanently remove its disk, logs and ps entry
         logs [--host]   Print the last boot log or the host diagnostics
         doctor          Check the installation and cached images offline
         status          Show the state of one instance
@@ -40,11 +41,14 @@ module Unspin
                           -i forwards stdin through EOF
         provision [--target NAME]    Run this Unfile's provisioners again
         provision --snapshot NAME [--template NAME]    Provision a fresh VM and save it
-        halt, stop      Sync the guest and power it down
+        halt, stop      Sync and power down the guest. Keep the instance in ps
     TEXT
 
+    ALIASES = {"stop" => "halt", "delete" => "destroy", "rm" => "destroy"}.freeze
+
     def run(args)
-      command = args.shift
+      invoked = args.shift
+      command = ALIASES.fetch(invoked, invoked)
       if command == "install-skill"
         require_relative "skill"
         return Skill.install(args)
@@ -106,9 +110,8 @@ module Unspin
         end
         return start(quiet, restart: command == "restart")
       when "destroy"
-        return destroy(force)
-      when "status", "console", "exec", "sudo", "cp", "provision", "halt", "stop"
-        command = "halt" if command == "stop"
+        return destroy(invoked, force)
+      when "status", "console", "exec", "sudo", "cp", "provision", "halt"
         return client(command, args)
       else
         raise ArgumentError, "unknown command #{command}. See unspin --help"
@@ -118,7 +121,7 @@ module Unspin
 
     private
 
-    TARGETS = %w[status stats ports memory-inspect logs restart halt stop destroy exec sudo cp console provision snapshot restore].freeze
+    TARGETS = %w[status stats ports memory-inspect logs restart halt destroy exec sudo cp console provision snapshot restore].freeze
 
     # Leave guest arguments untouched, even if they look like unspin flags.
     def select_instance(command, args)
@@ -510,10 +513,10 @@ module Unspin
       socket&.close
     end
 
-    def destroy(force)
+    def destroy(command, force)
       return 0 unless @instance.directory?
       unless force
-        raise "destroy needs confirmation. Pass --force for non-interactive use" unless STDIN.tty?
+        raise "#{command} needs confirmation. Pass --force for non-interactive use" unless STDIN.tty?
         warn "Destroy the VM, disk and logs in #{File.expand_path(@instance.dir)}? Type yes to continue."
         return 1 unless STDIN.gets&.strip == "yes"
       end
