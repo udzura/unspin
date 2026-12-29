@@ -121,7 +121,8 @@ Leave other guests alone. For the sample, run
 `unspin halt --target check` and confirm `stopped` with `unspin ps --json`.
 Report the project, VM name, outcome, artifacts and any running resources.
 
-`halt` (alias `stop`) syncs and powers off. `destroy` also removes the
-instance's disk, logs and metadata. Use `destroy --target NAME --force`
+`halt` (alias `stop`) syncs and powers off, keeping the instance in `ps`.
+`destroy` (aliases `delete` and `rm`) also permanently removes the instance's
+disk, logs and metadata, freeing its name. Use `--target NAME --force`
 only for authorized noninteractive deletion of that specific instance.
 Snapshots survive both commands. Keep `.unspin/` private and out of Git.

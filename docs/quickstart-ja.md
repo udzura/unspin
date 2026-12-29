@@ -205,7 +205,7 @@ unspin ps --json
 unspin exec --target foobar -- cat /home/user/marker
 unspin halt --target foobar
 unspin up --name foobar
-unspin destroy --target queue --force
+unspin rm --target queue
 ```
 
 名前を省略すると、テンプレートもインスタンスも `default` になる。従来の
@@ -415,9 +415,14 @@ unspin sudo -i sh -eu < setup.sh
 
 `unspin restart` で Unfile を読み直し、ディスクを保持して再起動する。
 設定が無効なら停止前にエラーになる。停止中はそのまま起動できる。
-`unspin destroy` は停止後に指定した VM の永続ディスクとログを削除する。
+
+`unspin halt` で停止した VM は再起動できるように `unspin ps` の一覧に残る。
+不要になったら `unspin rm --target 名前` で削除すると、一覧から消えて同じ名前を再利用できる。
+`rm`、`delete`、`destroy` は同じ動作をする。起動中なら停止し、指定した VM の
+永続ディスク、ログ、登録情報を削除する。
+
 必要なデータは先に退避する。確認時に `yes` と入力する。自動実行では明示的に
-`--force` を指定する。Unfile、共有キャッシュ、他のファイルは残る。
+`--force` を指定する。Unfile は評価せず、スナップショット、共有キャッシュ、他のファイルは残る。
 
 ## ネットワークを有効にする
 

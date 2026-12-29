@@ -182,7 +182,7 @@ unspin ps --json
 unspin exec --target foobar -- cat /home/user/marker
 unspin halt --target foobar
 unspin up --name foobar
-unspin destroy --target queue --force
+unspin rm --target queue
 ```
 
 - New instances and templates default to `default`. Direct `config.vm` settings
@@ -195,7 +195,7 @@ unspin destroy --target queue --force
   boot. To change an instance's template, use a fresh name. `restart` and
   `provision` read the selected template from the current Unfile.
 - Use `--target NAME` with `status`, `stats`, `memory-inspect`, `ports`, `exec`, `sudo`, `cp`, `console`, `logs`,
-  `provision`, `restart`, `halt`, `stop`, `destroy`, `snapshot` and `restore`.
+  `provision`, `restart`, `halt`, `stop`, `destroy`, `delete`, `rm`, `snapshot` and `restore`.
   For exec and sudo put the selector before the guest command. Set
   `UNSPIN_VM` per worker to select an instance without changing anyone
   else's target. Explicit `--name` or `--target` takes priority.
@@ -674,10 +674,14 @@ never automatically runs it a second time.
 and boots the VM again. It also works when stopped. Add `--quiet` to silence
 a successful restart. The data disk is kept and provisioning runs again.
 
-`unspin destroy` stops the VM and permanently deletes the selected instance's disk
-and logs. Type `yes` to confirm or use `--force` in automation. Back up any
-data you need first. The Unfile, other files and shared images are kept.
-Destroy does not evaluate the Unfile.
+`unspin halt` keeps the stopped instance in `unspin ps` so you can start it
+again. To free its name, use `unspin rm --target NAME`. The commands
+`rm`, `delete` and `destroy` are equivalent. They stop the VM if running,
+permanently delete its disk, logs and metadata, and remove it from `ps`.
+
+Back up any data you need first. Type `yes` to confirm or use `--force` in
+automation. Deletion leaves snapshots, shared caches and other files intact
+and does not evaluate the Unfile.
 
 ## IPv4 networking
 
