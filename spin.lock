@@ -3,11 +3,11 @@
 [lock.wardite]
 version = "1.5.0"
 git = "https://github.com/udzura/wardite.git"
-ref = "b43a117443dc448be13b899a02076320bdbcd109"
+ref = "89de2cf6739c844387efa505d0d17f6b43be446e"
 requested = "main"
 
 [lock.wardite-unkernel]
 version = "0.4.1"
 git = "https://github.com/udzura/wardite-unkernel.git"
-ref = "612bf277655ef0c436db8326cbbd788b0cb309c0"
-requested = "codex/network-relay"
+ref = "5a8b831c964a525a7adbb03b19803d3baf9c82a6"
+requested = "main"
