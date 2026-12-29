@@ -111,8 +111,12 @@ saved guest filesystem.
 
 ## First boot
 
-Run project commands from the directory containing your Unfile. Only use
-projects you trust. The Unfile executes Ruby on your **host**, including
+Run project commands from the directory containing your Unfile.
+`unspin up` and other commands that read the configuration look for
+`Unfile`, `Unfile.rb`, and `unfile.rb` in that order. They load the first
+exact match and ignore lowercase `unfile` without an extension.
+
+Only use projects you trust. The Unfile executes Ruby on your **host**, including
 when you run `validate`. Provisioning scripts execute in the **guest**.
 
 ```sh

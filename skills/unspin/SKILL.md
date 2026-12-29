@@ -29,9 +29,10 @@ instance name.
 
 ## Identify the project and CLI
 
-Run commands from the directory that owns the `Unfile` and `.unspin/`.
-The CLI does not search parent directories. Check `command -v unspin`,
-`unspin --help` and the value of `UNSPIN_VM`, if set.
+Run commands from the project directory that owns `.unspin/`. Look for
+`Unfile`, `Unfile.rb`, and `unfile.rb` in that order. The CLI loads the
+first exact match in the current directory and ignores `unfile`.
+Check `command -v unspin`, `unspin --help` and the value of `UNSPIN_VM`, if set.
 
 Check for the commands **and flags** you need. Two builds reporting
 `0.1.0` can have different capabilities. If `ps` or `--target` is absent,
