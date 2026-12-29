@@ -90,3 +90,66 @@ ensure
   Wardite::Unkernel.define_singleton_method(:boot, original)
 end
 puts "Normal and builder boots preserve the root disk argument OK"
+
+class RootProbe
+  def initialize(report, uid = "1000")
+    @report = report
+    @uid = uid
+  end
+
+  def exec(*args, **options)
+    output = args == ["id", "-u"] ? "#{@uid}\n" : @report
+    Wardite::Unkernel::Result.new(output, "", 0, nil)
+  end
+end
+
+debian = Unspin::Debian
+report = <<~TEXT
+  name=#{debian::DISTRO}
+  image=#{debian::IMAGE}
+  upper=tmpfs
+  why=no data disk
+  dev=/dev/wda
+  fstype=erofs
+  /dev/wda /run/kw-lower/kw/distro erofs ro,relatime 0 0
+  overlay / overlay rw,relatime,lowerdir=/kw/layer:/kw/distro,upperdir=/kw/tmp/upper 0 0
+  /run/kw-lower/bin/busybox
+TEXT
+raise "rejected expected root" unless debian.check_root(RootProbe.new(report))
+["name=", "image=", "upper=tmpfs", "fstype=erofs", "erofs ro,", "overlay /", "lowerdir=", "busybox"].each do |part|
+  begin
+    debian.check_root(RootProbe.new(report.sub(part, "wrong")))
+    raise "missed #{part}"
+  rescue RuntimeError => e
+    raise unless e.message.include?("why=no data disk")
+  end
+end
+begin
+  debian.check_root(RootProbe.new(report, "0"))
+  raise "accepted root login"
+rescue RuntimeError => e
+  raise unless e.message.include?("UID 1000")
+end
+
+begin
+  [false, true].each do |builder|
+    progress = []
+    checked = false
+    Wardite::Unkernel.define_singleton_method(:boot) do |**opts|
+      raise unless opts.fetch(:guest) == "distro" && opts.fetch(:host_command).last == debian::DISK
+      checked = true
+      opts.fetch(:root_check).call(RootProbe.new("upper=none\nwhy=rescue\n"))
+    end
+    guest = Unspin::Guest.new(config.merge("image" => debian::NAME, "persistent" => false,
+                                           "scripts" => scripts), builder: builder) { |line| progress << line }
+    guest.cold_boot(kernel, nil)
+    raise "accepted rescue shell"
+  rescue RuntimeError => e
+    raise unless checked && e.message.include?("why=rescue") && progress.empty?
+  ensure
+    guest&.shutdown
+  end
+ensure
+  Wardite::Unkernel.define_singleton_method(:boot, original)
+end
+puts "Debian identity, mounts and UID checked before hostname and provision OK"

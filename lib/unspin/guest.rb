@@ -4,6 +4,7 @@ require "timeout"
 require_relative "../../vendor/wardite-unkernel/lib/wardite/unkernel"
 
 require_relative "snapshots"
+require_relative "debian"
 require_relative "ports"
 require_relative "agent"
 require_relative "host_memory"
@@ -14,8 +15,9 @@ module Unspin
   class Guest
     attr_reader :vm, :serial, :pending, :agent, :vm_pid, :rootfs
 
-    def initialize(config, builder: false, rootfs: VM::ALPINE, &progress)
-      @rootfs = rootfs
+    def initialize(config, builder: false, rootfs: nil, &progress)
+      @debian = config.fetch("image") == Debian::NAME
+      @rootfs = rootfs || (@debian ? Debian::DISK : VM::ALPINE)
       @builder = builder
       @config = config
       @progress = progress
@@ -23,6 +25,7 @@ module Unspin
     end
 
     def prepare
+      Debian.verify_disk!(@rootfs) if @debian
       VM.prepare(rootfs: @rootfs) { |line| @progress.call("#{line}\n") }
     end
 
@@ -100,6 +103,7 @@ module Unspin
     def boot(kernel, disk, restore: nil, forwards: @config.fetch("forwards"))
       phase = @builder && !restore ? "setup" : "runtime"
       network = VM.network_options(@config, phase: phase)
+      profile = @debian ? {guest: "distro", root_check: Debian.method(:check_root)} : {}
       @serial, slave = UNIXSocket.pair
       @pending = "".b
       # Unkernel.boot waits for the first prompt. Drain the serial port as it
@@ -124,7 +128,7 @@ module Unspin
             idle_gc: @config.fetch("idle_gc"),
             data: disk, restore: restore,
             share: @config["share"], share_target: @config["share_target"],
-            **network, forwards: ports,
+            **profile, **network, forwards: ports,
             console_io: slave, log: $stderr, timeout: 180
           )
         end
