@@ -1,5 +1,7 @@
 # Alpine を起動する
 
+Debian 13.7 arm64 を一時 VM として起動する場合は [Debian の手順](debian-ja.md) を参照。
+
 [配布パッケージ](distribution-ja.md) を使う場合は展開先の `bin` を PATH に追加し、空のディレクトリで `unspin init`、`unspin up`、`unspin console` を実行する。以下のソースビルドは不要。
 
 ソースから試す場合は [README の手順](../README.md#setup) で Spinel、Fluxpinel と `unspin` をビルドする。起動に使うのは `spin` がビルドした VM と `fluxpinel`。ゲストの設定は、作業ディレクトリの `Unfile` に Ruby で書く。

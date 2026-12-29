@@ -56,7 +56,8 @@ module Unspin
     end
 
     def self.settings(config)
-      saved = SETTINGS.to_h { |key| [key, config.fetch(key)] }.merge("images" => Images::SHA256)
+      images = config.fetch("image") == Debian::NAME ? Debian.images : Images::SHA256
+      saved = SETTINGS.to_h { |key| [key, config.fetch(key)] }.merge("images" => images)
       if Network.saved_mode(saved.fetch("network")) == :restricted
         saved["network_policies"] = {"runtime" => config.fetch("network_policies").fetch("runtime")}
       end
@@ -127,7 +128,8 @@ module Unspin
       expected.delete("gc_full_interval") unless saved.key?("gc_full_interval")
       expected.delete("idle_gc") unless saved.key?("idle_gc")
       raise "snapshot does not match settings or images" unless saved == expected
-      devices = {"guest" => config["image"], "data" => config["persistent"],
+      guest = config.fetch("image") == Debian::NAME ? "distro" : config.fetch("image")
+      devices = {"guest" => guest, "data" => config["persistent"],
                  "net" => Network.nic?(config.fetch("network")).to_s}
       devices["network_relay"] = 1 if restricted
       devices["share"] = [config["share"], config["share_target"]] if config["share"]

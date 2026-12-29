@@ -1,0 +1,54 @@
+#!/usr/bin/env fluxpinel
+# Run after examples/debian/prepare. No user project or VM is reused.
+# frozen_string_literal: true
+
+require "tmpdir"
+require_relative "../lib/unspin/cli"
+require_relative "../lib/unspin/guest"
+
+ENV.delete("UNSPIN_VM")
+ENV.update(Unspin::VM.environment)
+alpine = File.exist?(Unspin::VM::ALPINE)
+example = File.expand_path("../examples/debian", __dir__)
+raise "sample failed" unless system(File.join(example, "verify"))
+
+Dir.mktmpdir("oci-boot") do |dir|
+  Dir.chdir(dir) do
+    FileUtils.cp(File.join(example, "Unfile"), "Unfile")
+    config = Unspin.read_config.merge("instance" => "probe", "template" => "default")
+    guest = Unspin::Guest.new(config) {}
+    kernel = guest.prepare
+    begin
+      result = guest.cold_boot(kernel, nil)
+      raise result.inspect unless result.fetch("code").zero?
+      guest.agent.warm(guest.vm)
+      reply = guest.agent.exec(guest.vm, ["id", "-u"], "")
+      raise "expected agent UID 1000 without fallback" unless reply&.success? && reply.stdout == "1000\n"
+      puts "Direct resident agent command returned UID 1000"
+    ensure
+      guest.shutdown
+    end
+
+    # Simulate the host presenting a missing label after preparation. Only
+    # this test passes a prepared kernel directly with a different disk.
+    disk = File.expand_path("unlabelled.erofs")
+    File.binwrite(disk, "\0" * 4096)
+    [false, true].each do |builder|
+      progress = []
+      guest = Unspin::Guest.new(config, builder: builder, rootfs: disk) { |line| progress << line }
+      begin
+        guest.cold_boot(kernel, nil)
+        raise "accepted rescue shell"
+      rescue RuntimeError => e
+        raise unless e.message.include?("Debian root check failed") && e.message.include?("no disk labelled kwroot")
+        raise "ran hostname or provision" if progress.any? { |line| line.start_with?("Setting hostname", "Running provisioner") }
+        raise "unexpected agent" if guest.agent.snapshot
+        puts "Rescue shell rejected (builder=#{builder}), 0 provisioners"
+      ensure
+        guest.shutdown
+      end
+    end
+  end
+end
+raise "downloaded Alpine" if !alpine && File.exist?(Unspin::VM::ALPINE)
+puts "Debian boot integration OK"

@@ -6,10 +6,13 @@ module Unspin
   class BootLog
     LINES = 5
 
-    def self.heading(name) = "Starting #{name} (Alpine)..."
+    def self.heading(name, image = "alpine")
+      label = image == "alpine" ? "Alpine" : image
+      "Starting #{name} (#{label})..."
+    end
 
     # The daemon holds the project lock before replacing the previous log.
-    def self.record(path, name)
+    def self.record(path, name, image = "alpine")
       flags = File::WRONLY | File::CREAT | File::NOFOLLOW | File::NONBLOCK
       File.open(path, flags, 0o600) do |file|
         stat = file.stat
@@ -17,7 +20,7 @@ module Unspin
         file.chmod(0o600)
         file.truncate(0)
         file.sync = true
-        file.puts(heading(name))
+        file.puts(heading(name, image))
         yield new(file)
       end
     end

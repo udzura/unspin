@@ -1,0 +1,73 @@
+#!/bin/sh
+# Only operate on a new project. Keep any existing instances untouched.
+set -eu
+unset UNSPIN_VM
+here=$(cd "$(dirname "$0")" && pwd)
+cli=${UNSPIN_CLI:-"$here/../../exe/unspin"}
+case "$cli" in
+  /*) ;;
+  *) echo "Set UNSPIN_CLI to an absolute path" >&2; exit 1 ;;
+esac
+[ -x "$cli" ] || { echo "Missing $cli. Use a Phase A build." >&2; exit 1; }
+project=$(mktemp -d)
+cd "$project"
+project=$PWD
+cleanup() {
+  "$cli" halt >/dev/null || return
+  cd /
+  rm -rf "$project"
+}
+trap cleanup EXIT
+cp "$here/Unfile" .
+check() {
+  want=$1
+  shift
+  got=$("$cli" "$@")
+  [ "$got" = "$want" ] || { echo "Expected '$want', got '$got' from $*" >&2; exit 1; }
+  label=$*
+  if [ "$1" = sudo ] && [ "$2" = /bin/sh ]; then label='resident unspin-agent UID'; fi
+  printf '%s -> %s\n' "$label" "$got"
+}
+check '[]' ps --json
+"$cli" validate
+if "$cli" up --fast-provision >fast.log 2>&1; then exit 1; fi
+grep -q 'Debian does not support --fast-provision' fast.log
+"$cli" up --quiet
+check 'running: debian-demo (debian-trixie-slim)' status
+check '13.7' exec cat /etc/debian_version
+check arm64 exec dpkg --print-architecture
+check 1000 exec id -u
+check 0 sudo id -u
+check 'Debian 13.7 (arm64)' exec cat /home/user/welcome.txt
+"$cli" sudo cat /run/kw-base
+"$cli" stats --json | grep -q '"interfaces":0'
+# The resident binary is unlinked after launch. Inspect its real UID.
+check 1000 sudo /bin/sh -ec '
+  for exe in /proc/[0-9]*/exe; do
+    case "$(readlink "$exe" || :)" in
+      /tmp/unspin-agent.*) sed -n "s/^Uid:[[:space:]]*\\([0-9]*\\).*/\\1/p" "${exe%/*}/status"; exit ;;
+    esac
+  done
+  exit 1'
+grep -q 'Starting debian-demo (debian-trixie-slim)' .unspin/boot.log
+grep -q 'debian-trixie-slim-arm64.erofs' .unspin/boot.log
+if UNSPIN_HOME="$project/missing" "$cli" restart >missing.log 2>&1; then exit 1; fi
+grep -q 'missing or invalid Debian disk' missing.log
+check 1000 exec id -u
+"$cli" halt
+check stopped status
+
+# The foreground builder starts a separate VM and runs the same provisioner.
+"$cli" provision --snapshot ready >builder.log 2>&1 || { cat builder.log >&2; exit 1; }
+grep -q 'Debian 13.7 (arm64)' builder.log
+grep -q '"distro"' .unspin/snapshots/ready/manifest.json
+grep -q 'distro.cpio' .unspin/snapshots/ready/manifest.json
+if grep -q 'alpine.erofs' .unspin/snapshots/ready/manifest.json; then exit 1; fi
+echo 'provision --snapshot ready -> saved Debian root'
+
+"$cli" restore ready >restore.log 2>&1 || { cat restore.log >&2; exit 1; }
+check 'Debian 13.7 (arm64)' exec cat /home/user/welcome.txt
+check 1000 exec id -u
+"$cli" halt
+check stopped status
+echo 'Debian cold boot, resident agent, builder, restore and shutdown OK'

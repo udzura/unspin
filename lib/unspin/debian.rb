@@ -12,6 +12,11 @@ module Unspin
     IMAGE = "2e26d21d6226b87d5d2f9f4a924863a6aea01c0eda2aeda84c9cbcb35d58baeb"
     DISTRO = "oci#{IMAGE[0, 24]}"
 
+    def self.images
+      {"unkernel.wasm" => Images::SHA256.fetch("unkernel.wasm"),
+       File.basename(DISK) => SHA256, "distro.cpio" => Images::DISTRO_SHA256}
+    end
+
     def self.verify_disk!(path = DISK)
       return if Images.valid?(path, SHA256)
       raise "missing or invalid Debian disk #{path}. Run examples/debian/prepare with the same UNSPIN_HOME"

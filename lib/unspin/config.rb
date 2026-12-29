@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "network"
+require_relative "debian"
 
 module Unspin
   # Lowercase keeps directory identities unambiguous on case-insensitive hosts.
@@ -127,7 +128,9 @@ module Unspin
     end
 
     def settings
-      raise ArgumentError, "only alpine is supported" unless image == "alpine"
+      unless ["alpine", Debian::NAME].include?(image)
+        raise ArgumentError, "only alpine and #{Debian::NAME} are supported"
+      end
       unless name.is_a?(String) && /\A[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\z/.match?(name)
         raise ArgumentError, "expected a hostname of 1 to 63 letters, digits or hyphens"
       end
@@ -142,6 +145,12 @@ module Unspin
       end
       network = @network || Network.new(:disabled)
       device = network.settings
+      if image == Debian::NAME
+        raise ArgumentError, "Debian requires persistent = false" if persistent
+        raise ArgumentError, "Debian requires network :disabled" if Network.nic?(device)
+        raise ArgumentError, "Debian does not support shared directories" if @share
+        raise ArgumentError, "Debian does not support WASI" if wasi
+      end
       if !@forwards.empty? && !Network.nic?(device)
         raise ArgumentError, "port forwarding requires config.vm.network :enabled or :restricted"
       end

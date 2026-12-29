@@ -134,3 +134,30 @@ ensure
   Wardite::Unkernel.define_singleton_method(:boot, original)
 end
 puts "Debian identity, mounts and UID checked before hostname and provision OK"
+
+def debian_config
+  config = Unspin::Config.new
+  config.image = Unspin::Debian::NAME
+  config.persistent = false
+  config
+end
+
+{
+  "persistent = false" => ->(c) { c.persistent = true },
+  "network :disabled" => ->(c) { c.network :enabled },
+  "shared directories" => ->(c) { c.share(".") },
+  "WASI" => ->(c) { c.wasi = true }
+}.each do |message, change|
+  config = debian_config
+  change.call(config)
+  begin
+    config.settings
+    raise "accepted unsupported feature #{message}"
+  rescue ArgumentError => e
+    raise unless e.message.include?(message)
+  end
+end
+saved = Unspin::Snapshots.settings(debian_config.settings)
+raise saved.inspect unless saved["images"].keys.sort == %w[debian-trixie-slim-arm64.erofs distro.cpio unkernel.wasm]
+raise "changed Alpine snapshot" unless Unspin::Snapshots.settings(Unspin::Config.new.settings)["images"] == Unspin::Images::SHA256
+puts "Debian capability limits and per-image snapshot inputs OK"

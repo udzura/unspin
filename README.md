@@ -3,7 +3,7 @@
 Start an Alpine Linux guest from a Ruby `Unfile`. Attach to its serial
 console, run commands over vsock and shut it down from the same directory.
 
-[日本語の手順](docs/quickstart-ja.md) · [Example Unfile](examples/alpine/Unfile)
+[日本語の手順](docs/quickstart-ja.md) · [Example Unfile](examples/alpine/Unfile) · [Debian sample](examples/debian/README.md)
 
 [Fluxpinel](https://github.com/matz/spinel/tree/fbb5236f9730096b16dae15beeb9824aa855dddf/fluxpinel)
 loads the DSL and controls a background process. Spinel compiles the VM,
@@ -13,6 +13,11 @@ native executable. The guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
 Wasm kernel. Provisioning uses kwtty on vsock port 1022. Ordinary commands
 use a resident guest agent. Both work without SSH or a guest network.
+
+The [experimental Debian profile](docs/debian-ja.md) boots a pinned
+trixie-slim arm64 layer as the VM root with a temporary writable overlay.
+It requires a separate local disk build, disabled networking and no host
+shares. Alpine remains the default for `init` and `prepare`.
 
 ## Install a macOS arm64 package
 
