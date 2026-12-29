@@ -30,11 +30,12 @@ module Unspin
 
     # A failed download must never replace a previous file. Old source
     # checkouts can seed the cache without connecting to GitHub.
-    def self.prepare
+    def self.prepare(names = SHA256.keys)
       private_directory(HOME)
       private_directory(File.dirname(DIRECTORY))
       private_directory(DIRECTORY)
-      SHA256.each do |name, digest|
+      names.each do |name|
+        digest = SHA256.fetch(name)
         path = File.join(DIRECTORY, name)
         next if valid?(path, digest)
         local = File.join(ROOT, "build/images", name)

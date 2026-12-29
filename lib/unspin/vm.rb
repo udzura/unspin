@@ -107,14 +107,18 @@ module Unspin
       end
     end
 
-    def self.prepare(&progress)
+    # Only the built-in disk is a download. A caller supplying its own
+    # verified disk can reuse the same compiled kernel offline.
+    def self.prepare(rootfs: ALPINE, &progress)
       check_build
       Images.private_directory(Images::HOME)
       flags = File::RDWR | File::CREAT | File::NOFOLLOW | File::NONBLOCK
       File.open(File.join(Images::HOME, "prepare.lock"), flags, 0o600) do |lock|
         raise "invalid prepare lock" unless lock.stat.file? && lock.stat.nlink == 1
         raise "cannot lock image cache" unless lock.flock(File::LOCK_EX)
-        Images.prepare(&progress)
+        downloads = ["unkernel.wasm"]
+        downloads << "alpine.erofs" if rootfs == ALPINE
+        Images.prepare(downloads, &progress)
         path = cache_path
         Images.private_directory(File.join(Images::HOME, "cache"))
         Images.private_directory(File.dirname(path))

@@ -67,12 +67,11 @@ module Unspin
     end
 
     def capture(dir, staged)
-      kernel = VM.prepare { |line| @progress.call("#{line}\n") }
       disk = File.join(dir, "data.ext4") if @config.fetch("persistent")
       guest = Guest.new(@config, builder: true, &@progress)
       # Keep the template NIC and requested mappings in the snapshot. Only
       # the eventual fork or restore may bind those ports on the host.
-      result = guest.cold_boot(kernel, disk, forwards: [])
+      result = guest.cold_boot(guest.prepare, disk, forwards: [])
       return result unless result.fetch("code").zero?
 
       sync = guest.vm.exec("sync", user: "0")
