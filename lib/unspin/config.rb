@@ -13,6 +13,7 @@ module Unspin
 
   class Config
     DEFAULT_GC_FULL_INTERVAL = 16
+    DEFAULT_PROVISION_TIMEOUT = 600
 
     attr_accessor :image, :name, :persistent, :gc_full_interval, :idle_gc
     attr_accessor :kwemu_jit, :wasi, :wasi_cache
@@ -115,15 +116,18 @@ module Unspin
       @share_target = guest
     end
 
-    def provision(kind, inline: nil, path: nil, privileged: true)
+    def provision(kind, inline: nil, path: nil, privileged: true, timeout: DEFAULT_PROVISION_TIMEOUT)
       raise ArgumentError, "only :shell provisioning is supported" unless kind.to_s == "shell"
       raise ArgumentError, "use exactly one of inline: or path:" unless inline.nil? != path.nil?
       unless privileged == true || privileged == false
         raise ArgumentError, "privileged: must be true or false"
       end
+      unless timeout.is_a?(Integer) && timeout.positive?
+        raise ArgumentError, "provision timeout must be a positive integer in seconds"
+      end
       script = path.nil? ? inline : File.read(path)
       raise ArgumentError, "expected a non-empty shell script" unless script.is_a?(String) && !script.strip.empty?
-      @scripts << {"script" => script, "user" => privileged ? "0" : ""}
+      @scripts << {"script" => script, "user" => privileged ? "0" : "", "timeout" => timeout}
     end
 
     def settings
