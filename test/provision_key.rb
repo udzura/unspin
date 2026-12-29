@@ -52,6 +52,9 @@ Dir.mktmpdir("unspin-key") do |dir|
     # Host port assignments and names are applied to the restored guest.
     copy = source.merge("instance" => "copy", "ports" => [[8080, 80]], "forwards" => [["auto", 80]])
     raise "instance leaked into key" unless Unspin::ProvisionKey.new(copy, binary: "vm").digest == baseline.digest
+    # A new wait limit applies only when a script actually runs.
+    longer = source.merge("scripts" => source.fetch("scripts").map { |s| s.merge("timeout" => 1200) })
+    raise "timeout invalidated a completed build" unless Unspin::ProvisionKey.new(longer, binary: "vm").digest == baseline.digest
     {"name" => "other", "template" => "other", "persistent" => false, "gc_full_interval" => 32,
      "idle_gc" => true, "kwemu_jit" => true, "wasi" => true, "wasi_cache" => true,
      "share" => dir, "share_target" => "/mnt/src", "network" => Unspin::Network.new(:disabled).settings,
@@ -98,22 +101,18 @@ Dir.mktmpdir("unspin-key") do |dir|
     end
     base = fingerprint.call { |net| net.allow "api.example", port: 443 }
     same = fingerprint.call do |net|
-      net.on_setup {}
+      net.on_setup { |setup| setup.via :slirp }
       net.allow "API.example", port: 443
       net.allow "api.example", port: 443
     end
     raise "non-canonical policy" unless base == same
     changed = fingerprint.call { |net| net.allow "api.example", port: 80 }
     raise "ignored runtime policy" if base == changed
-    [:deny, :via].each do |rule|
-      modified = fingerprint.call do |net|
-        net.allow "api.example", port: 443
-        net.on_setup do |setup|
-          rule == :via ? setup.via(:vsock) : setup.deny("api.example", port: 443)
-        end
-      end
-      raise "ignored #{rule}" if modified == base
+    modified = fingerprint.call do |net|
+      net.allow "api.example", port: 443
+      net.on_setup { |setup| setup.deny("api.example", port: 443) }
     end
+    raise "ignored setup deny" if modified == base
   end
 end
 puts "Provision identities, evaluated scripts, declared files and effective network policies OK"

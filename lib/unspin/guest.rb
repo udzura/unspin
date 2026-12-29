@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "timeout"
 require_relative "../../vendor/wardite-unkernel/lib/wardite/unkernel"
 
 require_relative "snapshots"
@@ -72,7 +73,16 @@ module Unspin
       err = "".b
       scripts.each_with_index do |script, index|
         yield("Running provisioner #{index + 1}/#{scripts.size}\n") if block_given?
-        step = vm.exec("/bin/sh", "-eu", "-s", stdin: script.fetch("script"), user: script.fetch("user"))
+        timeout = script.fetch("timeout", Config::DEFAULT_PROVISION_TIMEOUT)
+        begin
+          step = vm.exec("/bin/sh", "-eu", "-s", stdin: script.fetch("script"),
+                         user: script.fetch("user"), timeout: timeout)
+        rescue Timeout::Error
+          failure = "Provisioner #{index + 1} timed out after #{timeout}s. Increase the timeout on vm.provision.\n"
+          log&.write(failure)
+          err << failure
+          return {"code" => 124, "stdout" => out, "stderr" => err}
+        end
         out << step.stdout
         err << step.stderr
         unless step.success?

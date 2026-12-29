@@ -14,10 +14,8 @@ TEMPLATE = <<~'RUBY'
   Unspin.configure do |vm|
     vm.persistent = false
     vm.network :restricted do |net|
-      net.via :slirp
       net.allow "api.test", port: 443
       net.on_setup do |setup|
-        setup.via :vsock
         setup.deny "api.test", port: 443
         setup.allow "build.test", port: 8080
         setup.allow "shared.test", port: 8443
@@ -31,9 +29,9 @@ TEMPLATE = <<~'RUBY'
       if nslookup blocked.test; then exit 1; fi
       if nslookup build.test; then
         if nslookup api.test; then exit 1; fi
-        netstat -lnut | grep -F '10.0.2.32:8080 '
-        netstat -lnut | grep -F '10.0.2.33:443 '
-        netstat -lnut | grep -F '10.0.2.33:8443 '
+        nslookup build.test | grep -Fq '10.0.2.32'
+        nslookup shared.test | grep -Fq '10.0.2.33'
+        if ip -4 addr show dev lo | grep -Fq 'inet 10.0.2.'; then exit 1; fi
         echo setup > /dev/shm/phase
       else
         nslookup api.test
@@ -44,18 +42,14 @@ TEMPLATE = <<~'RUBY'
   end
 RUBY
 
-def runtime(name, via, phase: "setup")
+def runtime(name, phase: "setup")
   run "exec", "--target", name, "sh", "-ec", <<~SH
     test "$(cat /dev/shm/phase)" = #{phase}
     nslookup api.test >/dev/null
     nslookup shared.test >/dev/null
     if nslookup blocked.test >/dev/null 2>&1 || nslookup build.test >/dev/null 2>&1; then exit 1; fi
     if netstat -lnut | grep -Eq ':(8080|8443) '; then exit 1; fi
-    if ip -4 addr show dev lo | grep -q 'inet 10.0.2.'; then
-      test #{via} = vsock
-    else
-      test #{via} = slirp
-    fi
+    if ip -4 addr show dev lo | grep -Fq 'inet 10.0.2.'; then exit 1; fi
     if test #{phase} = setup; then
       nslookup shared.test | grep -Fq '10.0.2.33'
       if nc -n -z -w 3 10.0.2.32 8080; then exit 1; fi
@@ -76,22 +70,22 @@ in_project do
   run "validate"
   guest("default") do
     run "up", "--quiet"
-    runtime("default", :slirp, phase: "runtime")
+    runtime("default", phase: "runtime")
     run "provision"
-    runtime("default", :slirp, phase: "runtime")
+    runtime("default", phase: "runtime")
   end
   puts "Ordinary up and provision retain runtime permissions"
 
   ids = %w[first second changed].map do |name|
     if name == "changed"
-      File.write("Unfile", TEMPLATE.sub('setup.via :vsock', "setup.via :vsock\n      setup.allow 'z.test', port: 80"))
+      File.write("Unfile", TEMPLATE.sub("setup.deny", "setup.allow 'z.test', port: 80\n      setup.deny"))
     end
     guest(name) do
       run "up", "--fast-provision", "--name", name, "--quiet"
       status = run("logs", "--target", name)
       expected = {"first" => "miss", "second" => "hit", "changed" => "miss (changed: network)"}
       raise status unless status.include?("Provision cache #{expected.fetch(name)}")
-      runtime(name, :slirp)
+      runtime(name)
     end
   end
   raise "cache reused wrong build" unless ids[0] == ids[1] && ids[0] != ids[2]
@@ -105,8 +99,7 @@ in_project do
 end
 
 in_project do
-  # The setup block inherits the top-level transport as well as the rules.
-  File.write("Unfile", TEMPLATE.sub("net.via :slirp", "net.via :vsock").sub("setup.via :vsock", ""))
+  File.write("Unfile", TEMPLATE)
   run "provision", "--snapshot", "seed"
   path = ".unspin/snapshots/seed/manifest.json"
   manifest = JSON.parse(File.read(path))
@@ -115,11 +108,17 @@ in_project do
   File.write("Unfile", 'raise "must restore from snapshot metadata"')
   guest("child") do
     run "fork", "seed", "--name", "child"
-    runtime("child", :vsock)
+    runtime("child")
     run "snapshot", "again", "--target", "child"
-    runtime("child", :vsock)
+    runtime("child")
     run "restore", "again", "--target", "child"
-    runtime("child", :vsock)
+    runtime("child")
+    # Never silently switch a saved guest from loopback listeners to slirp.
+    policies.fetch("runtime")["via"] = "vsock"
+    File.write(path, JSON.generate(manifest))
+    error = run("restore", "seed", "--target", "child", success: false)
+    raise error unless error.include?("via :vsock")
+    policies.fetch("runtime")["via"] = "slirp"
     # Reject an incompatible device or missing policy before stopping the target.
     manifest.fetch("devices").delete("network_relay")
     File.write(path, JSON.generate(manifest))
@@ -130,13 +129,13 @@ in_project do
     File.write(path, JSON.generate(manifest))
     error = run("restore", "seed", "--target", "child", success: false)
     raise error unless error.include?("runtime network policy")
-    runtime("child", :vsock)
+    runtime("child")
   end
   begin
     run "fork", "again", "standalone"
     Dir.chdir("standalone") do
       file = File.read("Unfile")
-      raise file unless file.include?("net.via :vsock") && file.include?('net.deny "blocked.test"') &&
+      raise file unless !file.include?("net.via") && file.include?('net.deny "blocked.test"') &&
                         !file.include?("build.test") && !file.include?("on_setup")
       run "validate"
       run "restart", "--quiet"

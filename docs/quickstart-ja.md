@@ -2,7 +2,9 @@
 
 [配布パッケージ](distribution-ja.md) を使う場合は展開先の `bin` を PATH に追加し、空のディレクトリで `unspin init`、`unspin up`、`unspin console` を実行する。以下のソースビルドは不要。
 
-ソースから試す場合は [README の手順](../README.md#setup) で Spinel、Fluxpinel と `unspin` をビルドする。起動に使うのは `spin` がビルドした VM と `fluxpinel`。ゲストの設定は、作業ディレクトリの `Unfile` に Ruby で書く。
+ソースから試す場合は [README の手順](../README.md#setup) で Spinel、Fluxpinel と `unspin` をビルドする。起動に使うのは `spin` がビルドした VM と `fluxpinel`。
+
+ゲストの設定は Ruby で書く。`unspin up` は作業ディレクトリで `Unfile`、`Unfile.rb`、`unfile.rb` の順に探し、最初に見つかったファイルを読み込む。拡張子のない小文字の `unfile` は対象外。
 
 既存環境ではゲストを停止し、リポジトリのルートで `./script/setup` を再実行する。開発版では Wardite と wardite-unkernel の `main` を参照し、ビルドに使うコミットを [spin.lock](../spin.lock) に記録している。`build/bin/unspin-vm --version` が表示するパッケージバージョンは更新前と同じ場合がある。VM 実行ファイルが変わると、次回の `unspin up` でカーネルを再変換する。
 
@@ -92,6 +94,12 @@ unspin memory-inspect --target web --watch --json
 `Guest Linux` と JSON の `guest` は、`unspin stats` と同じく MemTotal から MemAvailable を引いた使用量と使用率を示す。Linux が予約する領域があるため、MemTotal は線形メモリの容量より小さい場合がある。MemAvailable が不明な場合は総量だけを表示する。読み取りに失敗した場合や 5 秒でタイムアウトした場合は `guest` が `null` になり、他の項目は引き続き確認できる。
 
 既定では kwemu JIT と kwwasi は無効で、表には `off`、JSON には `kwemu.enabled` が `false`、`kwwasi` が `null` と表示される。
+
+## 整数命令の一括実行
+
+unspin では、ゲストカーネルを実行する Wardite のインタプリタで整数命令の一括実行を既定で有効にしている。kwemu JIT と Wardite の MIR JIT はどちらも既定で無効のまま。別プロセスで動く kwwasi ワーカーには Wardite の既定値が適用される。
+
+一括実行を無効にして起動するには `WARDITE_MIR_INTEGER_RUNS=0 unspin up` を使う。起動済みの VM には `WARDITE_MIR_INTEGER_RUNS=0 unspin restart` で反映する。設定はスナップショットには保存されず、復元時も起動時の環境変数に従う。
 
 ## kwemu JIT を試す
 
@@ -197,7 +205,7 @@ unspin ps --json
 unspin exec --target foobar -- cat /home/user/marker
 unspin halt --target foobar
 unspin up --name foobar
-unspin destroy --target queue --force
+unspin rm --target queue
 ```
 
 名前を省略すると、テンプレートもインスタンスも `default` になる。従来の
@@ -407,9 +415,14 @@ unspin sudo -i sh -eu < setup.sh
 
 `unspin restart` で Unfile を読み直し、ディスクを保持して再起動する。
 設定が無効なら停止前にエラーになる。停止中はそのまま起動できる。
-`unspin destroy` は停止後に指定した VM の永続ディスクとログを削除する。
+
+`unspin halt` で停止した VM は再起動できるように `unspin ps` の一覧に残る。
+不要になったら `unspin rm --target 名前` で削除すると、一覧から消えて同じ名前を再利用できる。
+`rm`、`delete`、`destroy` は同じ動作をする。起動中なら停止し、指定した VM の
+永続ディスク、ログ、登録情報を削除する。
+
 必要なデータは先に退避する。確認時に `yes` と入力する。自動実行では明示的に
-`--force` を指定する。Unfile、共有キャッシュ、他のファイルは残る。
+`--force` を指定する。Unfile は評価せず、スナップショット、共有キャッシュ、他のファイルは残る。
 
 ## ネットワークを有効にする
 
@@ -432,7 +445,6 @@ Unspin.configure do |config|
   config.vm.network :restricted do |net|
     net.allow "api.github.com", port: 443
     net.on_setup do |setup|
-      setup.via :vsock
       setup.deny "api.github.com", port: 443
       setup.allow "rubygems.org", port: 443
       setup.allow "index.rubygems.org", port: 443
@@ -448,8 +460,10 @@ end
 
 - `on_setup` はトップレベル全体を継承する。後から書いたルールも対象で、同じホスト名と
   TCP ポートなら `deny` が優先される。ホスト名は大文字小文字を区別せず完全一致で指定する。
-- `via` の既定値は `:slirp`。上の例ではセットアップ中だけ `:vsock` に切り替わる。
-  `on_setup` を省略すると両フェーズの設定が同じになる。いずれかの実効設定を変えると
+- セットアップ中も通常実行時も libslirp を使う。開発版の `via :vsock` は削除し、
+  通常実行用に vsock を保存した snapshot とインスタンスは作り直す。
+  既存の `via :slirp` は省略できる。DNS の中継には引き続き vsock を使う。
+- `on_setup` を省略すると両フェーズの設定が同じになる。いずれかの実効設定を変えると
   キャッシュキーが変わる。
 - `on_setup` を使うのは `provision --snapshot NAME` とキャッシュ作成時の一時 VM だけ。
   通常の `up` は provision 中も通常権限で動き、`provision --target NAME` は起動中の
@@ -463,7 +477,7 @@ end
 外向き通信を許可せずに TCP サービスを公開するには `config.vm.network :restricted` に加えて
 `config.vm.forward guest: 3000, host: 8080` と書く。ゲストで
 `0.0.0.0:3000` に待ち受けると、ホストの `127.0.0.1:8080` から接続できる。
-`forward` は `:enabled` または通常実行が `:slirp` の `:restricted` で使える。
+`forward` は `:enabled` または `:restricted` で使える。
 一時 VM はホストのポートを確保しない。
 固定のホスト側ポートは重複させずに複数指定できる。
 
@@ -514,11 +528,17 @@ Unspin.configure do |config|
   config.vm.image = "alpine"
   config.vm.persistent = true
   config.vm.provision :shell, inline: "echo booted > /etc/myapp"
-  config.vm.provision :shell, path: "setup.sh", privileged: false
+  config.vm.provision :shell, path: "setup.sh", privileged: false, timeout: 1200
 end
 ```
 
 この例では `Unfile` と同じディレクトリに `setup.sh` を用意する。プロビジョナーは毎回の起動時に記述順にゲストの `/bin/sh -eu -s` で実行される。既定は root、`privileged: false` の場合は一般ユーザー。起動中にスクリプトを直したら `unspin provision` で再実行できる。初回起動中にスクリプトが失敗した場合は停止し、終了コードを返す。
+
+待ち時間はプロビジョナーごとに既定で600秒（10分）。`inline:` と `path:` のどちらでも
+`timeout:` に正の整数を秒単位で指定できる。上の例では `setup.sh` だけが20分になる。
+スナップショット作成時と再実行時も同じ設定が適用される。タイムアウトすると該当する
+ステップを表示し、以降の処理を実行せず終了コード124を返す。待ち時間だけの変更では
+作成済みの provision キャッシュは無効にならない。`unspin exec` の待ち時間は変わらない。
 
 `persistent` は既定で `true`。`/home/user` 以下は既定の VM では `.unspin/data.ext4` に保存される。このディレクトリは Git に含めず、移動する前に必ずゲストを停止する。ゲストのネットワークや SSH の設定は不要。
 
