@@ -14,23 +14,42 @@ class ProvisionProbe
     @calls = []
   end
 
-  def exec(*argv, stdin:, user:)
+  def exec(*argv, stdin:, user:, timeout:)
     raise argv.inspect unless argv == ["/bin/sh", "-eu", "-s"]
-    @calls << [stdin, user]
+    @calls << [stdin, user, timeout]
+    raise Timeout::Error, "guest command timed out" if stdin == "slow"
     Wardite::Unkernel::Result.new(@calls.size.to_s, "", @calls.size == 2 ? 7 : 0, nil)
   end
 end
 
-scripts = [{"script" => "first", "user" => "0"}, {"script" => "second", "user" => ""},
-           {"script" => "skipped", "user" => "0"}]
+config = Unspin::Config.new
+[nil, true, false, 0, -1, 1.5, "600"].each do |value|
+  config.provision :shell, inline: "invalid", timeout: value
+  raise "accepted timeout #{value.inspect}"
+rescue ArgumentError => error
+  raise unless error.message.include?("timeout")
+end
+config.provision :shell, inline: "first"
+config.provision :shell, path: __FILE__, privileged: false, timeout: 1200
+config.provision :shell, inline: "skipped"
+scripts = config.settings.fetch("scripts")
 log = StringIO.new
 vm = ProvisionProbe.new
 reply = Unspin::Guest.provision(vm, scripts, log: log) { |line| log.write(line) }
-raise vm.calls.inspect unless vm.calls == [["first", "0"], ["second", ""]]
+raise vm.calls.inspect unless vm.calls == [["first", "0", 600], [File.read(__FILE__), "", 1200]]
 raise reply.inspect unless reply == {"code" => 7, "stdout" => "12", "stderr" => "Provisioner 2 failed.\n"}
 raise log.string unless log.string == "Running provisioner 1/3\nRunning provisioner 2/3\nProvisioner 2 failed.\n"
 raise "replay differs" unless Unspin::Guest.provision(ProvisionProbe.new, scripts) == reply
-puts "Provision order, user selection and failure reporting OK"
+
+scripts[1] = {"script" => "slow", "user" => "", "timeout" => 2}
+log = StringIO.new
+vm = ProvisionProbe.new
+reply = Unspin::Guest.provision(vm, scripts, log: log)
+raise vm.calls.inspect unless vm.calls == [["first", "0", 600], ["slow", "", 2]]
+raise reply.inspect unless reply["code"] == 124 && reply["stdout"] == "1" &&
+  reply["stderr"].include?("Provisioner 2 timed out after 2s") && log.string == reply["stderr"]
+raise "timeout replay differs" unless Unspin::Guest.provision(ProvisionProbe.new, scripts) == reply
+puts "Provision order, timeouts, user selection and failure reporting OK"
 
 # Exercise the launch boundary without starting a VM. Keep the real platform
 # prefix (including the optional macOS display name) in both comparisons.

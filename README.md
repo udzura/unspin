@@ -112,8 +112,12 @@ saved guest filesystem.
 
 ## First boot
 
-Run project commands from the directory containing your Unfile. Only use
-projects you trust. The Unfile executes Ruby on your **host**, including
+Run project commands from the directory containing your Unfile.
+`unspin up` and other commands that read the configuration look for
+`Unfile`, `Unfile.rb`, and `unfile.rb` in that order. They load the first
+exact match and ignore lowercase `unfile` without an extension.
+
+Only use projects you trust. The Unfile executes Ruby on your **host**, including
 when you run `validate`. Provisioning scripts execute in the **guest**.
 
 ```sh
@@ -179,7 +183,7 @@ unspin ps --json
 unspin exec --target foobar -- cat /home/user/marker
 unspin halt --target foobar
 unspin up --name foobar
-unspin destroy --target queue --force
+unspin rm --target queue
 ```
 
 - New instances and templates default to `default`. Direct `config.vm` settings
@@ -192,7 +196,7 @@ unspin destroy --target queue --force
   boot. To change an instance's template, use a fresh name. `restart` and
   `provision` read the selected template from the current Unfile.
 - Use `--target NAME` with `status`, `stats`, `memory-inspect`, `ports`, `exec`, `sudo`, `cp`, `console`, `logs`,
-  `provision`, `restart`, `halt`, `stop`, `destroy`, `snapshot` and `restore`.
+  `provision`, `restart`, `halt`, `stop`, `destroy`, `delete`, `rm`, `snapshot` and `restore`.
   For exec and sudo put the selector before the guest command. Set
   `UNSPIN_VM` per worker to select an instance without changing anyone
   else's target. Explicit `--name` or `--target` takes priority.
@@ -500,7 +504,7 @@ Unspin.configure do |config|
   config.vm.gc_full_interval = 8
   config.vm.persistent = true
   config.vm.provision :shell, inline: "echo ready > /etc/demo-state"
-  config.vm.provision :shell, path: "setup.sh", privileged: false
+  config.vm.provision :shell, path: "setup.sh", privileged: false, timeout: 1200
 end
 ```
 
@@ -525,6 +529,12 @@ end
   user is root. Set `privileged: false` for the Alpine user. Make scripts
   safe to run more than once. A failed step stops the sequence and returns
   its status. Failure during startup also powers down the guest.
+- Each provisioner has 600 seconds (10 minutes) to finish. Use `timeout:`
+  with a positive integer in seconds for a longer or shorter step. This
+  applies to both `inline:` and `path:`, including snapshot builds and
+  `unspin provision`. A timeout reports the step, exits with status 124
+  and skips later steps. Changing only the timeout keeps an existing
+  provision cache valid. It does not change the timeout for `unspin exec`.
 - Use `vm.provision_cache.inputs = ["Gemfile.lock"]` to declare additional
   files that influence provisioning. Paths are relative to the project.
   The provision cache key includes their paths and contents. Declaring a
@@ -537,6 +547,15 @@ end
   Control traffic stays on a local Unix socket under `.unspin/` (mode 0700).
   Check `.unspin/host.log` for startup errors. Keep this directory out of git.
   Halt every VM before moving a project or working with its disks.
+
+### Wardite integer instructions
+
+By default, Wardite's interpreter batches integer instructions when running
+the guest kernel. This works with both JITs off. To disable batching, run
+`WARDITE_MIR_INTEGER_RUNS=0 unspin up`. For a running VM, use
+`WARDITE_MIR_INTEGER_RUNS=0 unspin restart`. The setting is read at launch
+and is not stored in snapshots. Separate kwwasi workers keep Wardite's
+defaults.
 
 ### Enable the experimental kwemu JIT
 
@@ -656,10 +675,14 @@ never automatically runs it a second time.
 and boots the VM again. It also works when stopped. Add `--quiet` to silence
 a successful restart. The data disk is kept and provisioning runs again.
 
-`unspin destroy` stops the VM and permanently deletes the selected instance's disk
-and logs. Type `yes` to confirm or use `--force` in automation. Back up any
-data you need first. The Unfile, other files and shared images are kept.
-Destroy does not evaluate the Unfile.
+`unspin halt` keeps the stopped instance in `unspin ps` so you can start it
+again. To free its name, use `unspin rm --target NAME`. The commands
+`rm`, `delete` and `destroy` are equivalent. They stop the VM if running,
+permanently delete its disk, logs and metadata, and remove it from `ps`.
+
+Back up any data you need first. Type `yes` to confirm or use `--force` in
+automation. Deletion leaves snapshots, shared caches and other files intact
+and does not evaluate the Unfile.
 
 ## IPv4 networking
 
@@ -671,9 +694,14 @@ disabled. No SSH or networking is needed for exec or provisioning.
 When migrating an Unfile, replace `config.vm.network = true` with
 `config.vm.network :enabled`. Replace `config.vm.network = false` with
 `config.vm.network :disabled` or omit the line. A `forward` rule now requires
-`:enabled` or `:restricted` with runtime slirp. Run `unspin validate` after
+`:enabled` or `:restricted`. Run `unspin validate` after
 editing. Existing snapshots and detached instances keep their saved network
 mode. For older saves that need the original Unfile, migrate that file first.
+
+Both setup and runtime use libslirp. Remove any `via :vsock` lines from
+development Unfiles. Rebuild snapshots or detached instances that saved a
+vsock runtime policy. Unspin rejects those settings before replacing a
+running VM. An explicit `via :slirp` still works and can be omitted.
 
 `:disabled` takes no block. `:enabled` accepts a configuration block, but
 interface naming and MTU overrides are unavailable. Use `:restricted`
@@ -687,8 +715,8 @@ Run `test/network-backends` to exercise the [host backends](https://github.com/u
 and the [DNS and TCP relay](https://github.com/udzura/wardite-unkernel/blob/5a8b831c964a525a7adbb03b19803d3baf9c82a6/README.md#resolve-approved-names-and-switch-transports)
 against local servers. The guest agent relays DNS over vsock. The host assigns
 virtual IPv4 addresses and checks each connection against the current policy.
-The tests switch between vsock and restricted libslirp across restores, check
-NIC identity, deny retired addresses and verify explicit inbound forwarding.
+The tests check NIC identity, deny retired addresses after restore and
+verify explicit inbound forwarding.
 
 ### Restrict outbound TCP
 
@@ -698,7 +726,6 @@ Unspin.configure do |config|
     net.allow "api.github.com", port: 443
 
     net.on_setup do |setup|
-      setup.via :vsock
       setup.deny "api.github.com", port: 443
       setup.allow "rubygems.org", port: 443
       setup.allow "index.rubygems.org", port: 443
@@ -725,9 +752,6 @@ reach `github.com` and `api.github.com` on that port.
   Setup inherits the complete top-level block, including later rules.
   An explicit `deny` in either applicable block wins in any order. Omit
   `on_setup` to use the same policy for both phases.
-- `via :slirp` is the default. `via :vsock` keeps the NIC but drops
-  Ethernet traffic and uses temporary loopback listeners. Setup inherits
-  the transport unless overridden. Only runtime slirp accepts `forward`.
 - Guest DNS on `127.0.0.53` returns virtual IPv4 addresses. The host
   checks each connection and rejects private or special-use upstream
   addresses. A retired name keeps its virtual IP reserved. A save closes
@@ -735,8 +759,7 @@ reach `github.com` and `api.github.com` on that port.
 - Allow every required destination, including redirect targets. The
   relay does not inspect HTTP headers or TLS names. A shared endpoint
   could serve other domains. UDP services and IPv6 are unsupported.
-  A snapshot lineage can use up to 223 names. Each vsock phase supports
-  256 TCP listeners.
+  A snapshot lineage can use up to 223 names.
 
 Run `test/restricted-network` for the CLI lifecycle and cache tests.
 

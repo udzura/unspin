@@ -131,6 +131,9 @@ the source tree, copy the inputs into a guest working directory first.
 - Use `vm.provision :shell` with exactly one of `inline:` or
   `path: "setup.sh"` relative to the project. These scripts run in order
   in the guest under `/bin/sh -eu -s`, as root unless `privileged: false`.
+  Each step gets 600 seconds. Set `timeout: 1200` for a 20-minute step.
+  Use a positive integer in seconds. A timeout returns 124 and skips
+  later steps. A timeout change alone does not invalidate the cache.
   Keep them repeatable. Check guest tool availability with `command -v`
   inside `sh` before assuming Bash, a language runtime or build tools.
 - `unspin validate` checks all templates. `validate --template checks`
@@ -157,7 +160,6 @@ MTU overrides are unsupported.
 vm.network :restricted do |net|
   net.allow "api.github.com", port: 443
   net.on_setup do |setup|
-    setup.via :vsock
     setup.allow "rubygems.org", port: 443
     setup.deny "api.github.com", port: 443
   end
@@ -165,13 +167,12 @@ end
 ```
 
 Only temporary builders for `provision --snapshot` and `up --fast-provision`
-cache misses use `on_setup`. They inherit all top-level rules and transport
-(default `:slirp`). Deny wins. Ordinary `up` uses the top-level policy even
+cache misses use `on_setup`. They inherit all top-level rules. Deny wins.
+Both phases use libslirp. Ordinary `up` uses the top-level policy even
 during provisioning. A running VM keeps its policy during `provision`.
 Forks, restores and fast destinations use saved runtime permissions.
 Allow redirect targets individually. The relay limits TCP destinations
-without inspecting HTTP headers or TLS names. Forwarding requires slirp
-at runtime.
+without inspecting HTTP headers or TLS names.
 
 For parallel services, add this rule inside the `web` template above.
 Use `host: 18080` if a fixed port is required. Fixed host
