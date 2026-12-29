@@ -82,10 +82,10 @@ Dir.mktmpdir("unspin-key") do |dir|
       rejects(/input/) { config.settings }
     end
 
-    # Use the internal policy model while the public restricted mode is gated.
     fingerprint = lambda do |&block|
-      net = Unspin::Network.new(:restricted, &block)
-      Unspin::ProvisionKey.new(source.merge("network_policies" => net.policies), binary: "vm").digest
+      template = Unspin::Config.new
+      template.network(:restricted, &block)
+      key(template).digest
     end
     base = fingerprint.call { |net| net.allow "api.example", port: 443 }
     same = fingerprint.call do |net|
@@ -94,6 +94,8 @@ Dir.mktmpdir("unspin-key") do |dir|
       net.allow "api.example", port: 443
     end
     raise "non-canonical policy" unless base == same
+    changed = fingerprint.call { |net| net.allow "api.example", port: 80 }
+    raise "ignored runtime policy" if base == changed
     [:deny, :via].each do |rule|
       modified = fingerprint.call do |net|
         net.allow "api.example", port: 443

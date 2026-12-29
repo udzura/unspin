@@ -4,6 +4,7 @@ module Unspin
   class Network
     VERSION = 1
     MODES = [:disabled, :enabled, :restricted].freeze
+    BACKENDS = [:slirp, :vsock].freeze
     MIGRATE = "use config.vm.network :enabled or config.vm.network :disabled".freeze
 
     # Only saved settings may contain the old boolean representation.
@@ -15,7 +16,6 @@ module Unspin
       end
       mode = MODES.find { |m| m.to_s == value["mode"] }
       raise ArgumentError, "unknown saved network mode" unless mode
-      check_supported(mode)
       mode
     end
 
@@ -23,14 +23,34 @@ module Unspin
       new(saved_mode(value)).settings
     end
 
-    def self.check_supported(mode)
-      if mode == :restricted
-        raise ArgumentError, "network :restricted is unavailable until traffic rules can be enforced"
-      end
+    def self.nic?(value)
+      saved_mode(value) != :disabled
     end
 
-    def self.nic?(value)
-      saved_mode(value) == :enabled
+    # A builder selects setup explicitly. Saved guests only carry runtime.
+    # Replay the selected policy through the same validators as an Unfile.
+    def self.from_settings(source, phase: "runtime")
+      mode = saved_mode(source.fetch("network"))
+      network = new(mode)
+      policies = source["network_policies"]
+      unless mode == :restricted
+        if !policies.nil? && policies != {"runtime" => nil, "setup" => nil}
+          raise ArgumentError, "unexpected network policies"
+        end
+        return network
+      end
+
+      data = policies[phase] if policies.is_a?(Hash)
+      unless data.is_a?(Hash) && data["allow"].is_a?(Array) && data["deny"].is_a?(Array)
+        raise ArgumentError, "missing or invalid #{phase} network policy"
+      end
+      network.via(BACKENDS.find { |backend| backend.to_s == data["via"] })
+      data["allow"].each { |name, port| network.allow(name, port: port) }
+      data["deny"].each { |name, port| network.deny(name, port: port) }
+      unless network.policies.fetch("runtime") == data
+        raise ArgumentError, "invalid #{phase} network policy"
+      end
+      network
     end
 
     def initialize(mode, &block)
@@ -42,7 +62,6 @@ module Unspin
     end
 
     def settings
-      Network.check_supported(@mode)
       {"version" => VERSION, "mode" => @mode.to_s}
     end
 
@@ -77,7 +96,13 @@ module Unspin
     # Resolve after the full template has been evaluated. A declaration
     # after on_setup is inherited just like one before it.
     def policies
-      {"runtime" => runtime_policy, "setup" => setup_policy}
+      runtime = runtime_policy
+      setup = setup_policy
+      if runtime
+        names = (runtime[:allow] | setup[:allow]).map(&:first).uniq
+        raise ArgumentError, "too many distinct network names (maximum 223)" if names.size > 223
+      end
+      {"runtime" => serialize(runtime), "setup" => serialize(setup)}
     end
 
     def runtime_policy
@@ -92,6 +117,16 @@ module Unspin
 
     private
 
+    # Use the same representation in the foreground builder, JSON daemon
+    # protocol, provision key and saved runtime settings.
+    def serialize(policy)
+      return unless policy
+      if policy[:via] == :vsock && policy[:allow].size > 256
+        raise ArgumentError, "too many vsock TCP listeners (maximum 256)"
+      end
+      {"via" => policy[:via].to_s, "allow" => policy[:allow], "deny" => policy[:deny]}
+    end
+
     def policy(option)
       @runtime || raise(ArgumentError, "#{option} requires network :restricted")
     end
@@ -104,7 +139,7 @@ module Unspin
       end
 
       def via(backend)
-        raise ArgumentError, "expected via :slirp or :vsock" unless [:slirp, :vsock].include?(backend)
+        raise ArgumentError, "expected via :slirp or :vsock" unless BACKENDS.include?(backend)
         raise ArgumentError, "duplicate via" if @via
         @via = backend
       end
@@ -126,7 +161,8 @@ module Unspin
       private
 
       def endpoint(host, port)
-        unless host.is_a?(String) && host.bytesize.between?(1, 253) &&
+        unless host.is_a?(String) && host.ascii_only? && host.bytesize.between?(1, 253) &&
+               !/\A[0-9.]+\z/.match?(host) &&
                host.split(".", -1).all? { |label| /\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z/i.match?(label) }
           raise ArgumentError, "expected an exact hostname"
         end

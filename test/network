@@ -18,7 +18,11 @@ in_project do
     "network :enabled do |n| n.deny 'github.com', port: 443 end" => "deny requires",
     "network :enabled do |n| n.via :vsock end" => "via requires",
     "network :enabled do |n| n.on_setup {} end" => "on_setup requires",
-    "network :restricted" => "unavailable",
+    "network :restricted do |n| n.via :nat end" => "expected via",
+    "network :restricted do |n| n.allow '*.test', port: 80 end" => "exact hostname",
+    "network :restricted do |n| n.allow '127.0.0.1', port: 80 end" => "exact hostname",
+    "network :restricted do |n| n.on_setup { |s| s.deny 'a.test', port: 0 } end" => "TCP port",
+    "network :restricted do |n| n.via :vsock end; c.vm.forward guest: 80, host: :auto" => "via :slirp",
     "forward guest: 80, host: :auto" => "network :enabled",
     "network :disabled; c.vm.forward guest: 80, host: 8080" => "network :enabled"
   }.each do |line, message|

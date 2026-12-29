@@ -6,7 +6,6 @@ require_relative "../lib/unspin/vm"
 require_relative "../lib/unspin/agent"
 
 # Use the VM, network helper and guest agent from the CLI under test.
-# The controller API is available before the Unfile exposes :restricted.
 vm = Unspin::VM::BINARY
 helper = Unspin::VM::KWNET
 agent = Unspin::Agent::BINARY

@@ -36,7 +36,8 @@ module Unspin
       end
     end
 
-    def initialize
+    def initialize(network: nil)
+      @network = network
       @image = "alpine"
       @name = "unspin"
       @persistent = true
@@ -53,11 +54,10 @@ module Unspin
     # Replay device settings through the DSL validators. Never deserialize
     # shell provisioners or execute Ruby when reading saved guest state.
     def self.from_settings(source, forwards)
-      config = new
+      config = new(network: Network.from_settings(source))
       config.name = source.fetch("name")
       config.image = source.fetch("image")
       config.persistent = source.fetch("persistent")
-      config.network Network.saved_mode(source.fetch("network"))
       config.gc_full_interval = source["gc_full_interval"] if source.key?("gc_full_interval")
       config.idle_gc = source["idle_gc"] if source.key?("idle_gc")
       config.kwemu_jit = source.fetch("kwemu_jit", false)
@@ -143,7 +143,10 @@ module Unspin
       network = @network || Network.new(:disabled)
       device = network.settings
       if !@forwards.empty? && !Network.nic?(device)
-        raise ArgumentError, "port forwarding requires config.vm.network :enabled"
+        raise ArgumentError, "port forwarding requires config.vm.network :enabled or :restricted"
+      end
+      if !@forwards.empty? && network.runtime_policy&.fetch(:via) == :vsock
+        raise ArgumentError, "port forwarding requires via :slirp at runtime"
       end
       {"name" => name, "image" => image, "persistent" => persistent,
        "gc_full_interval" => gc_full_interval, "idle_gc" => idle_gc,

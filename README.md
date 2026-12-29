@@ -23,8 +23,10 @@ the agent skill.
 It resolves `libexec/bin/unspin-vm` and `libexec/bin/kwnet` relative to
 the installed executable, including when launched through a symlink.
 The package also includes a static AArch64 Linux collector in
-`libexec/guest/unspin-agent`. The controller uploads it after provisioning over vsock
-and runs it as the ordinary Alpine user. No guest package installation is needed.
+`libexec/guest/unspin-agent`. The controller runs the resident command service
+as the ordinary Alpine user after provisioning. With restricted networking it
+also starts a separate relay as guest root before provisioning or on restore.
+No guest package installation is needed.
 The project Unfile is still loaded at runtime.
 Continue at [First boot](#first-boot). See the [build and Homebrew release
 procedure](docs/distribution-ja.md) for packaging and verification.
@@ -300,6 +302,9 @@ unspin halt --target fast-b
   Even this first launch restores the verified save into a new instance.
   Later launches with matching inputs skip the build. Concurrent launches
   for one key share the build. A first launch also pays the restore cost.
+- Only the builder gets [setup network permissions](#restrict-outbound-tcp).
+  Both a miss and a hit start the destination with the runtime policy.
+  Changing either effective policy changes the cache key.
 - The builder opens no forwarded ports. Each destination uses the current
   template's fixed or automatic bindings. Choose `host: :auto` for parallel
   services. Each VM owns its writable disk and RAM. The `from` field in
@@ -646,14 +651,13 @@ disabled. No SSH or networking is needed for exec or provisioning.
 When migrating an Unfile, replace `config.vm.network = true` with
 `config.vm.network :enabled`. Replace `config.vm.network = false` with
 `config.vm.network :disabled` or omit the line. A `forward` rule now requires
-an explicit `:enabled` in the same template. Run `unspin validate` after
+`:enabled` or `:restricted` with runtime slirp. Run `unspin validate` after
 editing. Existing snapshots and detached instances keep their saved network
 mode. For older saves that need the original Unfile, migrate that file first.
 
 `:disabled` takes no block. `:enabled` accepts a configuration block, but
-interface naming and MTU overrides are unavailable. `:restricted` and its
-traffic rules are reserved. Validation and startup reject them until
-unspin can resolve names and apply the rules on every boot and restore.
+interface naming and MTU overrides are unavailable. Use `:restricted`
+for destination rules or to expose a service without outbound access.
 
 The macOS package includes the kwnet helper. For a source build, install
 libslirp 4.9 or later and pkg-config (on macOS, `brew install libslirp pkgconf`)
@@ -666,18 +670,68 @@ virtual IPv4 addresses and checks each connection against the current policy.
 The tests switch between vsock and restricted libslirp across restores, check
 NIC identity, deny retired addresses and verify explicit inbound forwarding.
 
+### Restrict outbound TCP
+
+```ruby
+Unspin.configure do |config|
+  config.vm.network :restricted do |net|
+    net.allow "api.github.com", port: 443
+
+    net.on_setup do |setup|
+      setup.via :vsock
+      setup.deny "api.github.com", port: 443
+      setup.allow "rubygems.org", port: 443
+      setup.allow "index.rubygems.org", port: 443
+    end
+
+    net.allow "github.com", port: 443
+  end
+end
+```
+
+Run `unspin validate`, then `unspin up --fast-provision --name worker`
+with an unused name. With these rules, the temporary builder can reach
+`github.com` and the two RubyGems hosts on port 443. The restored VM can
+reach `github.com` and `api.github.com` on that port.
+
+| Operation | Network policy |
+| --- | --- |
+| Temporary builder for `provision --snapshot NAME` or a fast cache miss | Top-level rules plus `on_setup` |
+| Fast provision destination, fork or restore | Saved runtime rules |
+| Ordinary `up`, including its provisioners | Top-level rules |
+| `provision --target NAME` | Existing running policy |
+
+- Match exact ASCII hostnames and TCP ports. Names are case insensitive.
+  Setup inherits the complete top-level block, including later rules.
+  An explicit `deny` in either applicable block wins in any order. Omit
+  `on_setup` to use the same policy for both phases.
+- `via :slirp` is the default. `via :vsock` keeps the NIC but drops
+  Ethernet traffic and uses temporary loopback listeners. Setup inherits
+  the transport unless overridden. Only runtime slirp accepts `forward`.
+- Guest DNS on `127.0.0.53` returns virtual IPv4 addresses. The host
+  checks each connection and rejects private or special-use upstream
+  addresses. A retired name keeps its virtual IP reserved. A save closes
+  active relay connections. Clients must reconnect after the save.
+- Allow every required destination, including redirect targets. The
+  relay does not inspect HTTP headers or TLS names. A shared endpoint
+  could serve other domains. UDP services and IPv6 are unsupported.
+  A snapshot lineage can use up to 223 names. Each vsock phase supports
+  256 TCP listeners.
+
+Run `test/restricted-network` for the CLI lifecycle and cache tests.
+
 ### Forward TCP ports
 
 ```ruby
 Unspin.configure do |config|
-  config.vm.network :enabled
+  config.vm.network :restricted
   config.vm.forward guest: 3000, host: 8080
 end
 ```
 
 Connect to `127.0.0.1:8080` on the host. The guest service should listen on
-its Ethernet address or `0.0.0.0:3000`. This configuration also allows
-outgoing IPv4 connections.
+its Ethernet address or `0.0.0.0:3000`. Empty `:restricted` blocks outbound
+connections. Use `:enabled` if the service needs general outbound IPv4.
 Fixed host ports must be distinct. A fixed-port bind error aborts startup
 and releases earlier listeners.
 
