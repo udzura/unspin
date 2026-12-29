@@ -20,6 +20,7 @@ in_project do
   File.write("Unfile", <<~RUBY)
     Unspin.configure do |config|
       config.vm.template :web do |vm|
+        vm.network :enabled
         vm.forward guest: 3000, host: #{fixed}
         vm.forward guest: 3001, host: :auto
         vm.forward guest: 3002, host: :auto

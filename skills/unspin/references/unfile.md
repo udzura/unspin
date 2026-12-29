@@ -146,16 +146,19 @@ the source tree, copy the inputs into a guest working directory first.
 
 ## Reach a guest service
 
-IPv4 is off by default. Enable `vm.network = true` only when the task
-needs outbound access. A TCP forward also enables outbound IPv4 via
-libslirp, including access to networks reachable by the host. An explicit
-`network = false` conflicts with forwarding.
+IPv4 defaults to `vm.network :disabled`. A forward requires explicit
+`vm.network :enabled` in the same template. This also gives the guest
+outbound IPv4 via libslirp, including access to networks reachable by the
+host. Confirm this is intended before enabling it. Replace old boolean
+assignments with the corresponding mode. The CLI rejects `:restricted`,
+interface names and MTU overrides.
 
 For parallel services, add this rule inside the `web` template above.
 Use `host: 18080` if a fixed port is required. Fixed host
 ports must be distinct and available. Ports are integers from 1 to 65535.
 
 ```ruby
+vm.network :enabled
 vm.forward guest: 8080, host: :auto
 ```
 

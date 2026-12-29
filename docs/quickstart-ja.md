@@ -352,16 +352,23 @@ unspin sudo -i sh -eu < setup.sh
 ## ネットワークを有効にする
 
 既定では無効。信頼できるプロジェクトの `Unspin.configure` 内で
-`config.vm.network = true` を指定し、起動し直すとゲストから IPv4 で通信できる。
+`config.vm.network :enabled` を指定し、起動し直すとゲストから IPv4 で通信できる。
 ホストが接続できるネットワークにゲストからも接続できる。ホストのループバックへの
 別名は無効。ソース版は `brew install libslirp pkgconf` の後に
 `./script/build-network` でヘルパーを用意する。
 
-ホストからゲストの TCP サービスに接続する場合は
+旧記法の `network = true` は `network :enabled` に、`network = false` は
+`network :disabled` または指定の省略に変更し、`unspin validate` で確認する。
+既存の snapshot と fork は保存済みの設定を引き継ぐ。元の Unfile を必要とする
+古い snapshot は、復元前にその Unfile も更新する。
+`:enabled` はブロックを受け取れる。NIC 名と MTU の変更、通信先を制限する
+`:restricted` は未対応で、指定するとエラーになる。
+
+ホストからゲストの TCP サービスに接続する場合は `config.vm.network :enabled` に加えて
 `config.vm.forward guest: 3000, host: 8080` と書く。ゲストで
 `0.0.0.0:3000` に待ち受けると、ホストの `127.0.0.1:8080` から接続できる。
-転送を指定すると外向きの IPv4 通信も有効になる。明示的な `network = false`
-との併用はできない。固定のホスト側ポートは重複させずに複数指定できる。
+`forward` だけの指定や `network :disabled` との併用はエラーになる。
+固定のホスト側ポートは重複させずに複数指定できる。
 
 同じテンプレートを並列起動する場合は `vm.forward guest: 3000, host: :auto`
 と書く。各 VM の起動時にホストの空きポートを割り当てる。

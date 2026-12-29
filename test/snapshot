@@ -45,6 +45,7 @@ in_project do
   original = File.read(manifest)
   legacy = JSON.parse(original)
   legacy["metadata"].delete("origin")
+  legacy["metadata"]["settings"]["network"] = false
   legacy["metadata"]["settings"].delete("gc_full_interval")
   legacy["metadata"]["settings"].delete("idle_gc")
   legacy["metadata"]["settings"].delete("kwemu_jit")
@@ -99,6 +100,7 @@ in_project do
     Unspin.configure do |c|
       c.vm.persistent = false
       c.vm.share "shared"
+      c.vm.network :enabled
       c.vm.forward host: #{port}, guest: 9000
     end
   RUBY

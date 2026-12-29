@@ -564,10 +564,22 @@ Destroy does not evaluate the Unfile.
 
 ## IPv4 networking
 
-Networking defaults to off. Set `config.vm.network = true` in a trusted
+Networking defaults to off. Set `config.vm.network :enabled` in a trusted
 Unfile and boot again to give the guest outbound IPv4 through libslirp.
 This can reach networks available to the host. The host loopback alias is
 disabled. No SSH or networking is needed for exec or provisioning.
+
+When migrating an Unfile, replace `config.vm.network = true` with
+`config.vm.network :enabled`. Replace `config.vm.network = false` with
+`config.vm.network :disabled` or omit the line. A `forward` rule now requires
+an explicit `:enabled` in the same template. Run `unspin validate` after
+editing. Existing snapshots and detached instances keep their saved network
+mode. For older saves that need the original Unfile, migrate that file first.
+
+`:disabled` takes no block. `:enabled` accepts a configuration block, but
+interface naming and MTU overrides are unavailable. `:restricted` and its
+traffic rules are reserved. Validation and startup reject them until the
+host can enforce them.
 
 The macOS package includes the kwnet helper. For a source build, install
 libslirp 4.9 or later and pkg-config (on macOS, `brew install libslirp pkgconf`)
@@ -578,13 +590,14 @@ to check both the disabled default and the guest DHCP and DNS settings.
 
 ```ruby
 Unspin.configure do |config|
+  config.vm.network :enabled
   config.vm.forward guest: 3000, host: 8080
 end
 ```
 
 Connect to `127.0.0.1:8080` on the host. The guest service should listen on
-its Ethernet address or `0.0.0.0:3000`. Forwarding enables IPv4, including
-outgoing connections. An explicit `network = false` conflicts with forwarding.
+its Ethernet address or `0.0.0.0:3000`. This configuration also allows
+outgoing IPv4 connections.
 Fixed host ports must be distinct. A fixed-port bind error aborts startup
 and releases earlier listeners.
 
