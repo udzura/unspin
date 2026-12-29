@@ -194,9 +194,12 @@ module Unspin
   end
 
   def self.read_config(template = "default", validate: false)
-    raise ArgumentError, "no Unfile here. Run unspin init first" unless File.file?("Unfile")
+    # File.file?("Unfile") alone also matches "unfile" on case-insensitive hosts.
+    entries = Dir.children(".")
+    path = %w[Unfile Unfile.rb unfile.rb].find { |name| entries.include?(name) && File.file?(name) }
+    raise ArgumentError, "no Unfile here. Run unspin init first" unless path
     @config = nil
-    load File.expand_path("Unfile")
+    load File.expand_path(path)
     raise ArgumentError, "missing Unspin.configure block" unless @config
     @config.validate if validate
     @config.resolve(template)

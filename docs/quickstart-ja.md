@@ -2,7 +2,9 @@
 
 [配布パッケージ](distribution-ja.md) を使う場合は展開先の `bin` を PATH に追加し、空のディレクトリで `unspin init`、`unspin up`、`unspin console` を実行する。以下のソースビルドは不要。
 
-ソースから試す場合は [README の手順](../README.md#setup) で Spinel、Fluxpinel と `unspin` をビルドする。起動に使うのは `spin` がビルドした VM と `fluxpinel`。ゲストの設定は、作業ディレクトリの `Unfile` に Ruby で書く。
+ソースから試す場合は [README の手順](../README.md#setup) で Spinel、Fluxpinel と `unspin` をビルドする。起動に使うのは `spin` がビルドした VM と `fluxpinel`。
+
+ゲストの設定は Ruby で書く。`unspin up` は作業ディレクトリで `Unfile`、`Unfile.rb`、`unfile.rb` の順に探し、最初に見つかったファイルを読み込む。拡張子のない小文字の `unfile` は対象外。
 
 既存環境ではゲストを停止し、リポジトリのルートで `./script/setup` を再実行する。開発版では Wardite と wardite-unkernel の `main` を参照し、ビルドに使うコミットを [spin.lock](../spin.lock) に記録している。`build/bin/unspin-vm --version` が表示するパッケージバージョンは更新前と同じ場合がある。VM 実行ファイルが変わると、次回の `unspin up` でカーネルを再変換する。
 
