@@ -17,7 +17,7 @@ in_project do
   File.symlink("../Unfile", ".unspin/host.log")
   run "logs", "--host", success: false
   report = run("doctor")
-  %w[VM Controller Cache capath.cpio unkernel.wasm alpine.erofs unkernel.wmir].each do |label|
+  %w[VM Controller Cache capath.cpio distro.cpio unkernel.wasm alpine.erofs unkernel.wmir].each do |label|
     raise report unless report.include?("OK #{label}")
   end
   raise "doctor booted" unless run("status").strip == "stopped"

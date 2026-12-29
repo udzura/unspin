@@ -27,5 +27,6 @@ export SPINEL_DIR
 export SPINEL_BIN="$(command -v spinel)"
 "$src/script/build-guest" unspin-agent
 "$src/script/build-capath"
+"$src/script/build-distro"
 mkdir -p build/guest
-cp "$src/build/unspin-agent" "$src/build/capath.cpio" build/guest/
+cp "$src/build/unspin-agent" "$src/build/capath.cpio" "$src/build/distro.cpio" build/guest/
