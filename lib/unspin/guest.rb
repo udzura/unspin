@@ -11,9 +11,10 @@ module Unspin
   # One VM and its serial transport, independent of the instance registry,
   # daemon control socket and destination of any snapshots.
   class Guest
-    attr_reader :vm, :serial, :pending, :agent, :vm_pid
+    attr_reader :vm, :serial, :pending, :agent, :vm_pid, :rootfs
 
-    def initialize(config, builder: false, &progress)
+    def initialize(config, builder: false, rootfs: VM::ALPINE, &progress)
+      @rootfs = rootfs
       @builder = builder
       @config = config
       @progress = progress
@@ -102,7 +103,7 @@ module Unspin
       begin
         @config["ports"] = Ports.bind(forwards) do |ports|
           @vm = Wardite::Unkernel.boot(
-            host_command: VM.host_command(kernel, @config.fetch("instance")),
+            host_command: VM.host_command(kernel, @config.fetch("instance"), rootfs: @rootfs),
             kwemu_jit: @config.fetch("kwemu_jit"),
             wasi: @config.fetch("wasi"), wasi_cache: @config.fetch("wasi_cache"),
             wasi_command: @config["wasi"] ? [VM::BINARY, "--wasi-worker"] : nil,

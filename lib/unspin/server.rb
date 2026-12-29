@@ -58,7 +58,7 @@ module Unspin
         progress("#{@config['cache_status']}\n") if @config["cache_status"]
         @guest = Guest.new(@config) { |line| progress(line) }
         kernel = VM.prepare { |message| progress("#{message}\n") }
-        progress("Loading unkernel.wmir and alpine.erofs\n")
+        progress("Loading #{File.basename(kernel)} and #{File.basename(@guest.rootfs)}\n")
         if (path = @config["restore"])
           label = @config["cache_status"] ? @config.fetch("from") : File.basename(path)
           progress("Restoring #{label}\n")
