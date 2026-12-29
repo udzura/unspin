@@ -49,5 +49,6 @@ jobs:
       - name: Test image preparation and the source CLI
         run: |
           export UNSPIN_HOME="$RUNNER_TEMP/unspin-images"
+          python3 test/debian_rootfs.py
           ruby test/prepare.rb
           script/test-guest

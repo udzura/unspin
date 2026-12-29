@@ -1,0 +1,35 @@
+#!/bin/sh
+# Build just the tools and disk for the pinned Debian example.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fetch() {
+  curl -q -fsSL --retry 3 --proto '=https' --proto-redir '=https' -o "$2" "$1"
+}
+if [ -z "${MKFS_EROFS:-}" ]; then
+  echo "Building erofs-utils 1.9.4 in a temporary directory" >&2
+  src="$tmp/erofs.tar.gz"
+  fetch https://github.com/erofs/erofs-utils/archive/refs/tags/v1.9.4.tar.gz "$src"
+  expected=7d135aa2550326a5acf20f53c518aea5a8900015ce50700044e40f818c31dd80
+  [ "$(shasum -a 256 "$src" | cut -d' ' -f1)" = "$expected" ] ||
+    { echo 'unexpected erofs-utils SHA-256' >&2; exit 1; }
+  tar -xzf "$src" -C "$tmp"
+  tools="$tmp/erofs-utils-1.9.4"
+  (
+    cd "$tools"
+    sh autogen.sh
+    ./configure --without-uuid --without-selinux --disable-oci --disable-s3 \
+      --disable-fuse --disable-multithreading --disable-lzma --without-libzstd \
+      --without-libdeflate --without-zlib --disable-lz4 CFLAGS=-O2
+    make -j1
+  ) >"$tmp/build.log" 2>&1 || { tail -40 "$tmp/build.log" >&2; exit 1; }
+  export MKFS_EROFS="$tools/mkfs/mkfs.erofs"
+fi
+if [ -z "${DEBIAN_TARBALL:-}" ]; then
+  echo "Downloading the Debian 13.7 arm64 layer" >&2
+  rev=5994ab615f09f401eef80676e152b497e2a7b3ba
+  DEBIAN_TARBALL="$tmp/rootfs.tar.gz"
+  fetch "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/$rev/trixie/slim/oci/blobs/rootfs.tar.gz" "$DEBIAN_TARBALL"
+fi
+python3 "$here/rootfs.py" "$DEBIAN_TARBALL"
