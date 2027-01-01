@@ -12,12 +12,12 @@ None of these commands starts or requires a running VM.
 | Example | Effect |
 | --- | --- |
 | `unspin doctor` | Check the runtime, helpers and cache offline. A failed check returns nonzero. Missing first downloads are informational. |
-| `unspin prepare` | Fetch and verify images as needed and compile the shared kernel ahead of time. No Unfile required. The first boot also does this. |
+| `unspin prepare [--kernel default\|smp\|ebpf]` | Prepare the selected Wardite kernel ahead of time. Defaults to `default` and ignores the Unfile. The first boot also prepares its kernel. |
 | `unspin init` | Create a sample Unfile in the current directory. Refuse to overwrite an existing file. |
 | `unspin install-skill` | Copy the skill into the current project's Codex and Claude Code skill directories. No Unfile or network needed. |
 | `unspin install-skill --global` | Install for the current user under `~/.agents/skills/unspin/` and `~/.claude/skills/unspin/`. In either scope, use `--agent codex` or `--agent claude-code` for one agent. Different existing copies are preserved. |
 | `unspin validate` | Execute the **trusted Unfile on the host** and validate all templates. The printed provisioner count is for `default`. |
-| `unspin validate --template web` | Validate the selected template and report its image and provisioner count. The whole Unfile still executes. |
+| `unspin validate --template web` | Validate the selected template and report its image, kernel and provisioner count. The whole Unfile still executes. |
 
 ## Inspect and diagnose
 
@@ -26,7 +26,7 @@ Use [setup and diagnostics](setup.md) for cache, helper or startup failures.
 
 | Example | What to read |
 | --- | --- |
-| `unspin ps --json` | Running and stopped instances with `name`, `template`, `state`, `from` and `ports` (host/guest pairs). Omit `--json` for a table. |
+| `unspin ps --json` | Running and stopped instances with `name`, `template`, `kernel`, `state`, `from` and `ports` (host/guest pairs). Omit `--json` for a table. |
 | `unspin ports --target web-a [--json]` | Match live TCP forwards with guest IPv4 listeners without connecting. A missing host mapping is shown as `-`. Also works with networking off. |
 | `unspin stats --target web-a [--json] [--watch]` | Sample guest CPU, memory, network, block I/O and process count on a running VM. No project code is evaluated. Use `--watch --json` for one JSON object per line until interrupted. |
 | `unspin memory-inspect --target web-a [--json] [--watch]` | Inspect the VM process (RSS plus macOS footprint or Linux PSS), guest memory and logical runtime sizes. Each sample runs `/bin/cat /proc/meminfo` in the guest. Use `--watch --json` for one JSON object per sample. |
@@ -40,6 +40,8 @@ Use `--name` with `up` and `--target` with the other commands in this section.
 Each overrides `UNSPIN_VM`, which defaults to `default`. Ordinary `up`,
 `restart` and `provision` read the trusted Unfile. Named forks use their
 saved boot settings for `up` and `restart` and skip automatic provisioning.
+Both commands accept `--kernel default|smp|ebpf`. See [kernel selection](unfile.md#choose-a-kernel)
+for override persistence and SMP restrictions.
 
 | Example | VM state before | Effect |
 | --- | --- | --- |
@@ -79,8 +81,8 @@ and live commands.
 | Example | Required state | Effect |
 | --- | --- | --- |
 | `unspin snapshot ready --target web-a` | Running source, unused save name | Briefly park tasks, save RAM and any attached disk, then leave the source running. |
-| `unspin snapshots --json` | Any | List saves with source, template and size. Use `--long` for a table even when piped. |
+| `unspin snapshots --json` | Any | List saves with source, template, kernel and size. Use `--long` for a table even when piped. |
 | `unspin fork ready --name web-c` | Trusted save, unused instance name | Start an independent copy here. A stopped instance still occupies its name. `fork` ignores `UNSPIN_VM`. |
 | `unspin fork ready work-copy` | Trusted save, absent directory | Create a separate project and start its `default` VM. Use either a directory or `--name`. |
-| `unspin restore ready --target web-a` | Trusted save, same template if the target exists | Resume the save on a running or stopped target. **Replaces the target's current state, including persistent data.** |
+| `unspin restore ready --target web-a` | Trusted save, same template and kernel if the target exists | Resume the save on a running or stopped target. **Replaces the target's current state, including persistent data.** |
 | `unspin snapshot --delete ready` | Existing save | Permanently delete the project-wide save without confirmation. No VM selector applies. |

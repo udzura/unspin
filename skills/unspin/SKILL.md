@@ -51,6 +51,10 @@ Do not run an untrusted Unfile to find out what it does.
 
 Read `unspin ps --json` before selecting a name. It lists instances,
 including stopped ones that still own their names and may hold data.
+Check the `kernel` column before a restart or restore. Wardite runs
+`default`, `smp` (two CPUs) and `ebpf`. Use the [kernel selection guide](references/unfile.md#choose-a-kernel)
+for per-instance overrides and the local eBPF image. SMP guests cannot
+use snapshots, fast provisioning or the kwemu JIT.
 Look in the Unfile for the full set of templates. `status` exits
 successfully even for `stopped`.
 
@@ -60,7 +64,7 @@ successfully even for `stopped`.
 | Reuse a configuration | `unspin up --template web --name web-b` | With an unused name, boot a fresh VM and run the template's provisioners. Changes made inside `web-a` stay there. |
 | Reuse provisioning | `unspin up --fast-provision --template web --name web-b` | Use a new name and a trusted, reusable setup. Verify the cache decision in `logs`. Check [cache inputs and limits](references/snapshots.md) first. |
 | Copy a running environment | `unspin snapshot ready --target web-a` then `unspin fork ready --name web-c` | Resume saved RAM, processes and disk in a new VM. The source keeps running. Reuse the save for more forks. |
-| Roll back a VM | `unspin restore ready --target web-a` | **Discard later changes** on the target, including persistent data. An existing target must use the saved template. |
+| Roll back a VM | `unspin restore ready --target web-a` | **Discard later changes** on the target, including persistent data. An existing target must use the saved template and kernel. |
 
 `unspin prepare` caches shared images and compiles the kernel without
 starting a VM. To reuse the results of provisioning, take a snapshot

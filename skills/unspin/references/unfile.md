@@ -61,6 +61,28 @@ unspin halt --target job-1
 unspin ps --json
 ```
 
+## Choose a kernel
+
+Set `config.vm.kernel = :default`, `:smp` or `:ebpf`. Inside a template use
+`vm.kernel`. The equivalent strings also work. All run on Wardite. The
+default is a single CPU. Debian requires `default`.
+
+Use `unspin up --name jobs --kernel smp` for two guest CPUs.
+The VM host sets its own worker count. Leave `SPINEL_WORKERS` unchanged.
+Startup requires `/sys/devices/system/cpu/online` to report `0-1` before
+hostname setup and provisioning. SMP excludes `kwemu_jit`, snapshots,
+restore, `provision --snapshot` and `--fast-provision`.
+
+For `ebpf`, set `UNSPIN_EBPF_KERNEL` to the absolute path of the matching
+`unspin-images/dist/unkernel.wasm` or use a sibling source checkout.
+Check the pinned file with `unspin prepare --kernel ebpf`. A missing or
+incorrect image fails the request. Check the build and path before retrying.
+
+`up --kernel` and `restart --kernel` override the template and persist
+after a successful boot. Check `unspin ps --json` for the recorded kernel.
+Changing a running guest requires a restart. Confirm that interrupting
+its work is acceptable before running `unspin restart --target jobs --kernel default`.
+
 ## Try the kwemu JIT
 
 Set `config.vm.kwemu_jit = true` in the desired template to translate hot

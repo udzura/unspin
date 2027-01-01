@@ -17,9 +17,9 @@ module Unspin
                           Install for both agents here or use --global for your home directory
         validate [--template NAME]    Check the Unfile or a specific template
         prepare [--kernel default|smp|ebpf]   Prepare an Alpine kernel without starting a VM
-        up [--template NAME] [--name NAME] [--quiet] [--fast-provision]
+        up [--template NAME] [--name NAME] [--kernel default|smp|ebpf] [--quiet] [--fast-provision]
                           Start an instance. Reuse provisioned state for a new VM with --fast-provision
-        restart [--quiet]   Reload the Unfile and reboot, preserving the disk
+        restart [--kernel default|smp|ebpf] [--quiet]   Reboot, preserving the disk
         snapshot NAME   Save the running VM and keep it running
         snapshots [--long | --json]   List shared snapshots
         snapshot --delete NAME   Permanently remove a saved state
@@ -130,7 +130,7 @@ module Unspin
       allowed = ["--template", "--name"] if command == "up"
       allowed = ["--template"] if command == "validate"
       allowed = ["--name"] if command == "fork"
-      allowed << "--kernel" if command == "prepare"
+      allowed << "--kernel" if %w[up restart prepare].include?(command)
       flags = {}
       i = 0
       while i < args.size && !allowed.empty?
@@ -173,10 +173,12 @@ module Unspin
       template = @template || (info && info["template"]) || "default"
       if !provision && info && info["boot"]
         boot = info.fetch("boot")
-        config = Config.from_settings(boot, boot.fetch("forwards")).settings
+        config = Config.from_settings(boot, boot.fetch("forwards")).settings(kernel: @kernel)
         return config.merge("template" => template, "from" => info["from"], "detached" => true)
       end
-      override = info.fetch("kernel") if info && info["kernel_override"]
+      # Only a CLI selection overrides subsequent edits to the template.
+      override = @kernel
+      override ||= info.fetch("kernel") if info && info["kernel_override"]
       config = Unspin.read_config(template, kernel: override).merge("template" => template)
       config["kernel_override"] = true if override
       config
@@ -375,10 +377,12 @@ module Unspin
 
     def fast_provision(quiet)
       require_relative "provision_cache"
+      check_fast_kernel(@kernel)
       if (info = @instance.metadata)
         check_template(info)
         check_fast_kernel(info.fetch("kernel"))
         if (socket = @instance.connect)
+          check_running_kernel(@kernel, info)
           return request(socket, "status", {}, quiet: quiet)
         end
         raise ArgumentError, "instance #{@instance.name} is stopped. Use unspin up --name #{@instance.name} " \
@@ -386,7 +390,7 @@ module Unspin
       end
       @instance.check_unused!
       template = @template || "default"
-      config = Unspin.read_config(template).merge("template" => template, "quiet" => quiet)
+      config = Unspin.read_config(template, kernel: @kernel).merge("template" => template, "quiet" => quiet)
       check_fast_kernel(config.fetch("kernel"))
       raise ArgumentError, "Debian does not support --fast-provision" if config["image"] == Debian::NAME
       VM.check_build
@@ -419,7 +423,7 @@ module Unspin
     def check_running_kernel(kernel, info)
       return if !kernel || kernel == info.fetch("kernel")
       raise ArgumentError, "instance #{@instance.name} is running with kernel #{info['kernel']}. " \
-                           "Use unspin restart --target #{@instance.name}"
+                           "Use unspin restart --target #{@instance.name} --kernel #{kernel}"
     end
 
     def snapshot_command(command, args)
