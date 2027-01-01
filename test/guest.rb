@@ -60,6 +60,9 @@ standard = Unspin::VM.host_command(kernel, "probe")
 raise standard.inspect unless standard.last(2) == [kernel, Unspin::VM::ALPINE]
 expected = standard[0...-1] + [root]
 raise unless Unspin::VM.host_command(kernel, "probe", rootfs: root) == expected
+raise unless Unspin::VM.host_command(kernel, "probe", kernel: "ebpf") == standard
+smp = Unspin::VM.host_command(kernel, "probe", kernel: "smp")
+raise smp.inspect unless smp == standard.dup.insert(1, "--smp")
 
 class LaunchProbe
   attr_reader :command
