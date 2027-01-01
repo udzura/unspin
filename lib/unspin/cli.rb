@@ -16,7 +16,7 @@ module Unspin
         install-skill [--global] [--agent codex|claude-code]
                           Install for both agents here or use --global for your home directory
         validate [--template NAME]    Check the Unfile or a specific template
-        prepare         Fetch Alpine and prepare its kernel without starting a VM
+        prepare [--kernel default|smp|ebpf]   Prepare an Alpine kernel without starting a VM
         up [--template NAME] [--name NAME] [--quiet] [--fast-provision]
                           Start an instance. Reuse provisioned state for a new VM with --fast-provision
         restart [--quiet]   Reload the Unfile and reboot, preserving the disk
@@ -98,7 +98,7 @@ module Unspin
       when "logs"
         return logs(host_log ? @instance.log : @instance.boot_log)
       when "prepare"
-        path = VM.prepare { |message| warn message }
+        path = VM.prepare(kernel: @kernel || "default") { |message| warn message }
         puts "Ready to boot with #{path}"
       when "__serve"
         require_relative "server"
@@ -130,6 +130,7 @@ module Unspin
       allowed = ["--template", "--name"] if command == "up"
       allowed = ["--template"] if command == "validate"
       allowed = ["--name"] if command == "fork"
+      allowed << "--kernel" if command == "prepare"
       flags = {}
       i = 0
       while i < args.size && !allowed.empty?
@@ -138,7 +139,13 @@ module Unspin
         if allowed.include?(arg)
           raise ArgumentError, "duplicate #{arg}" if flags.key?(arg)
           args.delete_at(i)
-          flags[arg] = Unspin.identifier(args.delete_at(i), arg == "--template" ? "template" : "instance")
+          value = args.delete_at(i)
+          flags[arg] = if arg == "--kernel"
+            raise ArgumentError, "missing value for --kernel" unless value
+            Config.kernel_name(value)
+          else
+            Unspin.identifier(value, arg == "--template" ? "template" : "instance")
+          end
         elsif %w[exec sudo].include?(command)
           break unless arg.start_with?("-")
           i += arg == "--user" ? 2 : 1
@@ -147,6 +154,7 @@ module Unspin
         end
       end
       @template = flags["--template"]
+      @kernel = flags["--kernel"]
       @named_fork = command == "fork" && flags.key?("--name")
       name = flags["--name"] || flags["--target"]
       name ||= ENV["UNSPIN_VM"] if target || command == "up"

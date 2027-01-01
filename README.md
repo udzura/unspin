@@ -86,6 +86,12 @@ The next `unspin up` rebuilds the prepared kernel if the VM executable changed.
 
 ## Prepare the kernel
 
+Use `unspin prepare --kernel default|smp|ebpf` to prepare one Alpine
+variant. Without a flag the default stays unchanged. The SMP image comes
+from the pinned upstream release. Set `UNSPIN_EBPF_KERNEL` to the
+matching `unspin-images/dist/unkernel.wasm` for the instrumented build.
+Each variant is verified and compiled into its own cache entry.
+
 The first `unspin up` downloads the pinned unkernel Wasm kernel and Alpine
 image over HTTPS and checks both SHA-256 digests. It verifies the bundled
 CA archive and appends it to the initramfs in a temporary compiler input.

@@ -6,8 +6,9 @@ require "open3"
 require "tmpdir"
 require_relative "../lib/unspin/initrd"
 
-def prepare(cli, env = {}, success: true)
-  out, err, status = Open3.capture3(env, cli, "prepare")
+def prepare(cli, env = {}, success: true, kernel: nil)
+  flags = kernel ? ["--kernel", kernel] : []
+  out, err, status = Open3.capture3(env, cli, "prepare", *flags)
   raise "prepare #{status}: #{out}#{err}" unless status.success? == success
   [out.delete_prefix("Ready to boot with ").strip, err]
 end
@@ -23,6 +24,7 @@ Dir.mktmpdir("unspin-prepare") do |dir|
   ENV["UNSPIN_HOME"] = home
   ENV.delete("SPINEL_GC_HEADROOM_KB")
   ENV.delete("SPINEL_GC_FULL_INTERVAL")
+  ENV.delete("UNSPIN_EBPF_KERNEL")
   ENV["PATH"] = "#{dir}:#{ENV.fetch('PATH')}"
   # Local fixtures preserve the real fetch, lock and verification paths.
   images = File.join(root, "lib/unspin/images.rb")
@@ -51,7 +53,8 @@ Dir.mktmpdir("unspin-prepare") do |dir|
     raise "accepted an incompatible initramfs"
   end
   source.sub!(/CAPATH_SHA256 = "[0-9a-f]{64}"/, %(CAPATH_SHA256 = "#{Digest::SHA256.hexdigest(archive)}"))
-  {"unkernel.wasm" => kernel, "alpine.erofs" => "alpine.erofs"}.each do |name, data|
+  {"unkernel.wasm" => kernel, "alpine.erofs" => "alpine.erofs",
+   "unkernel-smp.wasm" => kernel + "smp", "unkernel-ebpf.wasm" => kernel + "ebpf"}.each do |name, data|
     File.binwrite(File.join(dir, name), data)
     source.sub!(/"#{Regexp.escape(name)}" => "[0-9a-f]{64}"/, %("#{name}" => "#{Digest::SHA256.hexdigest(data)}"))
   end
@@ -114,6 +117,35 @@ Dir.mktmpdir("unspin-prepare") do |dir|
     raise "duplicate compilation or wrong default" unless paths.uniq.size == 1 && File.read("#{wmir}.calls") == "65536 16\n"
     raise "unexpected state" if File.exist?(".unspin") || File.exist?("#{root}/build/images")
     raise "duplicate downloads" unless File.readlines("#{home}/fetches").size == 2
+    # The SMP kernel is a separate release asset. The eBPF build must be
+    # provided locally and must not fall through to the upstream URL.
+    smp = prepare(cli, kernel: "smp").first
+    raise "wrong SMP compiler input" unless File.binread(smp) == compiled + "smp"
+    raise "missing eBPF kernel accepted" unless prepare(cli, kernel: "ebpf", success: false).last.include?("UNSPIN_EBPF_KERNEL")
+    invalid = {"UNSPIN_EBPF_KERNEL" => File.join(dir, "unkernel.wasm")}
+    raise "accepted wrong eBPF kernel" unless prepare(cli, invalid, kernel: "ebpf", success: false).last.include?("SHA-256")
+    env = {"UNSPIN_EBPF_KERNEL" => File.join(dir, "unkernel-ebpf.wasm"), "OFFLINE" => "1"}
+    # A directory fork must pass the original verified file to its server.
+    probe = <<~'RUBY'
+      Dir.chdir(ARGV.fetch(0)) do
+        file = Unspin::Images.ebpf_source
+        raise unless Unspin::VM.environment.fetch("UNSPIN_EBPF_KERNEL") == file
+        puts file
+      end
+    RUBY
+    relative = {"UNSPIN_EBPF_KERNEL" => "unkernel-ebpf.wasm"}
+    out, err, status = Open3.capture3(relative, RbConfig.ruby, "-I#{root}/lib", "-runspin/vm", "-e", probe, root, chdir: dir)
+    raise "relative eBPF source lost: #{err}" unless status.success? && out.strip == File.realpath(env.fetch("UNSPIN_EBPF_KERNEL"))
+    ebpf = prepare(cli, env, kernel: "ebpf").first
+    raise "wrong eBPF compiler input" unless File.binread(ebpf) == compiled + "ebpf"
+    raise "kernel cache collision" unless [wmir, smp, ebpf].uniq.size == 3
+    {"default" => wmir, "smp" => smp, "ebpf" => ebpf}.each do |profile, expected|
+      out, err = prepare(cli, {"OFFLINE" => "1"}, kernel: profile)
+      raise "offline #{profile} reuse" unless out == expected && err.empty? && File.readlines("#{out}.calls").size == 1
+    end
+    raise "unexpected fetch" unless File.readlines("#{home}/fetches", chomp: true) == %w[unkernel.wasm alpine.erofs unkernel-smp.wasm]
+    prepare(cli, invalid, kernel: "ebpf", success: false)
+    prepare(cli, kernel: "unknown", success: false)
     raise "offline reuse" unless prepare(cli, {"OFFLINE" => "1"}).last.empty?
     # Updating the distro archive must not invalidate the Alpine cache.
     revised = extra + "more"
