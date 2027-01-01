@@ -2,6 +2,7 @@
 
 require "wardite-unkernel"
 require "lib/wardite/unkernel/wasi_program"
+require "lib/wardite/unkernel/smp_host"
 
 if ARGV[0] == "--version"
   puts "wardite-unkernel #{Wardite::Unkernel::VERSION} / Wardite #{Wardite::VERSION}"
@@ -23,6 +24,14 @@ if ARGV[0] == "--compile-wmir"
   exit 0
 end
 
+smp = ARGV.first == "--smp"
+if smp
+  ARGV.shift
+  # The Fluxpinel CLI sets SPINEL_WORKERS=1 for its own interpreter.
+  # Give each CPU an OS worker before Spinel starts the first thread.
+  ENV["SPINEL_WORKERS"] = Wardite::Unkernel::SmpHost::CPUS.to_s
+end
+
 if RUBY_PLATFORM.include?("darwin")
   module ActivityMonitor
     ffi_cflags "-Wl,-framework,CoreFoundation"
@@ -36,10 +45,18 @@ end
 
 abort "start the VM with unspin up" unless ARGV.size == 2 && ENV["WARDITE_UNKERNEL_EXEC"] == "1"
 
-host = Wardite::Unkernel::Host.new(
-  alpine_path: ARGV.fetch(1), console: true, commands: true,
-  kwemu_jit: ENV["WARDITE_KWEMU_JIT"] == "1",
-  idle_gc: ENV["WARDITE_UNKERNEL_IDLE_GC"] == "1",
-  devices: ENV["WARDITE_UNKERNEL_DEVICES"].to_s, verbose: true
-)
+host = if smp
+  Wardite::Unkernel::SmpHost.new(
+    alpine_path: ARGV.fetch(1), console: true, commands: true,
+    idle_gc: ENV["WARDITE_UNKERNEL_IDLE_GC"] == "1",
+    devices: ENV["WARDITE_UNKERNEL_DEVICES"].to_s, verbose: true
+  )
+else
+  Wardite::Unkernel::Host.new(
+    alpine_path: ARGV.fetch(1), console: true, commands: true,
+    kwemu_jit: ENV["WARDITE_KWEMU_JIT"] == "1",
+    idle_gc: ENV["WARDITE_UNKERNEL_IDLE_GC"] == "1",
+    devices: ENV["WARDITE_UNKERNEL_DEVICES"].to_s, verbose: true
+  )
+end
 exit host.boot(ARGV.fetch(0))

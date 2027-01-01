@@ -30,15 +30,16 @@ module Unspin
     DISTRO = File.join(GUEST_DIR, "distro.cpio")
     ALPINE = File.join(Images::DIRECTORY, "alpine.erofs")
 
-    def self.host_command(kernel, instance, rootfs: ALPINE)
+    def self.host_command(path, instance, rootfs: ALPINE, kernel: "default")
       command = [BINARY]
+      command << "--smp" if kernel == "smp"
       if RUBY_PLATFORM.include?("darwin") && ENV["UNSPIN_ACTIVITY_MONITOR_NAMES"] != "0"
         # A separate argument makes the label visible in ps while preserving
         # argv[0] for tools that use pgrep -x unspin-vm.
         project = File.basename(Dir.pwd).scrub.gsub(/[[:cntrl:]]/, "?")
         command << "[#{project}.#{instance}]"
       end
-      command << kernel << rootfs
+      command << path << rootfs
     end
 
     # Apply runtime defaults before starting Spinel and Wardite.
