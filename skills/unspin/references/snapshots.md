@@ -2,10 +2,14 @@
 
 Use `unspin ps --json` and `unspin snapshots --json` in the **source
 project** to identify the VM, existing destinations and saved states.
-Snapshots are project-wide. Each row has `name`, `source`, `template` and
+Snapshots are project-wide. Each row has `name`, `source`, `template`, `kernel` and
 `size_bytes`. Use `--long` for a table. Plain `snapshots` prints only
 names when piped. Choose a fresh save name matching
 `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`, even for the default guest.
+
+SMP does not support snapshots, restore or fast provisioning. Forks use
+the saved kernel. An existing restore target must match it. Legacy saves
+use `default`. The provision cache separates `default` and `ebpf`.
 
 Use only trusted saves. Restore and fork resume processes, outbound
 networking and access to shared host files as configured at save time.
@@ -73,7 +77,7 @@ and retry once. Inspect diagnostics if the failure persists.
 | --- | --- | --- |
 | `unspin fork baseline --name agent-c` | Starts a new VM here. Even stopped names are taken. A bare `fork baseline` selects `default` if free. The fork owns its disk and saved settings. Later `up` or `restart` cold boots without provisioning. Explicit `provision` needs the current template. | Each saved guest port gets a new automatic loopback port. |
 | `unspin fork baseline work-copy` | Creates a new directory with its own Unfile and running `default`. The generated file omits provisioners. Work inside that directory, e.g. `(cd work-copy && unspin exec --target default -- hostname)`. | No original bindings are carried over. |
-| `unspin restore baseline --target agent-a` | Replaces a running or stopped target. An existing target must use the same template. An ordinary VM reads its current template again on the next cold boot. | An existing named fork keeps its forwarding policy. Otherwise the saved rules apply. |
+| `unspin restore baseline --target agent-a` | Replaces a running or stopped target. An existing target must use the same template and kernel. An ordinary VM reads its current template again on the next cold boot. | An existing named fork keeps its forwarding policy. Otherwise the saved rules apply. |
 
 For either fork form, repeated `--forward HOST:GUEST` options replace
 the whole list, e.g. `--forward 18081:8080` on a network-enabled save.

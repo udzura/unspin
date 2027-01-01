@@ -112,11 +112,15 @@ unspin prepare --kernel smp
 unspin up --template parallel --name jobs
 unspin ps --json
 unspin exec --target jobs -- cat /sys/devices/system/cpu/online
-unspin halt --target jobs
+unspin restart --target jobs --kernel default
 ```
 
 `prepare` uses `default` unless given `--kernel`. It reads no Unfile and
-does not change a VM's selection. Use `unspin ps` to check each instance.
+does not change a VM's selection. `up --kernel` and `restart --kernel`
+override the template for that instance. A successful boot remembers the
+override across `halt`, `up` and `restart`. Use `restart --kernel` to switch
+a running VM. `validate --template parallel` shows the template's kernel,
+while `ps` and `ps --json` show each instance's last successful selection.
 
 The SMP host sets `SPINEL_WORKERS=2` for its own process automatically.
 Leave your shell environment unchanged. Before setting the hostname or
@@ -135,6 +139,8 @@ verification even when a cached copy exists.
 ```sh
 export UNSPIN_EBPF_KERNEL=/absolute/path/to/unspin-images/dist/unkernel.wasm
 unspin prepare --kernel ebpf
+unspin up --kernel ebpf --name trace
+unspin ps
 ```
 
 ### Shared image cache
@@ -959,7 +965,8 @@ The Activity Monitor checks need a local GUI session.
 Pull requests and pushes to `main` run the guest suite on Linux arm64.
 The macOS packaging workflow runs only on manual request.
 
-Run `ruby test/boot_log.rb` to check terminal rendering and
+Run `ruby test/kernel_options.rb` to check kernel selection and snapshot
+compatibility without booting a guest, `ruby test/boot_log.rb` to check terminal rendering and
 `ruby test/prepare.rb` to check shared kernel preparation. After setup, run
 `./test/lifecycle` with Ruby 4.0 for the test driver. It boots real guests
 in a temporary directory and checks boot logs, quiet mode, logout,

@@ -1,0 +1,54 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+require_relative "integration"
+
+def check_kernel(kernel, cpus)
+  row = JSON.parse(run("ps", "--json")).fetch(0)
+  raise row.inspect unless row.values_at("kernel", "state") == [kernel, "running"]
+  online = run("exec", "--", "cat", "/sys/devices/system/cpu/online").strip
+  raise "unexpected CPUs for #{kernel}: #{online}" unless online == cpus
+end
+
+in_project do
+  File.write("Unfile", "Unspin.configure { |c| c.vm.kernel = :smp }\n")
+  run "up", "--quiet"
+  check_kernel("smp", "0-1")
+  run "exec", "--", "sh", "-ec", <<~SH
+    grep -q '^cpu0 ' /proc/stat
+    grep -q '^cpu1 ' /proc/stat
+    (cat /etc/alpine-release > /home/user/a) &
+    pid=$!
+    cat /etc/alpine-release > /home/user/b
+    wait "$pid"
+    cmp /home/user/a /home/user/b
+  SH
+  run "snapshot", "invalid", success: false
+  run "up", "--kernel", "default", success: false
+  check_kernel("smp", "0-1")
+  run "restart", "--kernel", "default", "--quiet"
+  check_kernel("default", "0")
+  run "exec", "--", "cmp", "/home/user/a", "/etc/alpine-release"
+  run "halt"
+  run "up", "--quiet"
+  check_kernel("default", "0")
+end
+puts "Two Wardite CPUs, SMP exclusions, disk persistence and kernel override OK"
+
+# The instrumented kernel is a separate local build.
+if ENV["UNSPIN_EBPF_KERNEL"]
+  in_project do
+    run "init"
+    run "up", "--kernel", "ebpf", "--quiet"
+    check_kernel("ebpf", "0")
+    run "exec", "--", "sh", "-ec", "echo traced > /dev/shm/marker"
+    run "snapshot", "trace"
+    run "restore", "trace"
+    raise "lost guest RAM" unless run("exec", "--", "cat", "/dev/shm/marker") == "traced\n"
+    run "restart", "--kernel", "default", "--quiet"
+    run "restore", "trace", success: false
+    check_kernel("default", "0")
+  end
+  puts "eBPF snapshot, restore and cross-kernel rejection OK"
+end
