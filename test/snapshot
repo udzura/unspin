@@ -45,6 +45,7 @@ in_project do
   original = File.read(manifest)
   legacy = JSON.parse(original)
   legacy["metadata"].delete("origin")
+  legacy["metadata"]["settings"].delete("kernel")
   legacy["metadata"]["settings"]["network"] = false
   legacy["metadata"]["settings"].delete("gc_full_interval")
   legacy["metadata"]["settings"].delete("idle_gc")

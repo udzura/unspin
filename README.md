@@ -9,7 +9,7 @@ console, run commands over vsock and shut it down from the same directory.
 loads the DSL and controls a background process. Spinel compiles the VM,
 [wardite-unkernel](https://github.com/udzura/wardite-unkernel)
 and [Wardite](https://github.com/udzura/wardite) into one
-native executable. The guest runs the upstream
+native executable. By default the guest runs the upstream
 [unkernel](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261211-8c60aa6)
 Wasm kernel. Provisioning uses kwtty on vsock port 1022. Ordinary commands
 use a resident guest agent. Both work without SSH or a guest network.
@@ -17,7 +17,7 @@ use a resident guest agent. Both work without SSH or a guest network.
 The [experimental Debian profile](docs/debian-ja.md) boots a pinned
 trixie-slim arm64 layer as the VM root with a temporary writable overlay.
 It requires a separate local disk build, disabled networking and no host
-shares. Alpine remains the default for `init` and `prepare`.
+shares and the `default` kernel. Alpine remains the default for `init` and `prepare`.
 
 ## Install a macOS arm64 package
 
@@ -86,18 +86,65 @@ The next `unspin up` rebuilds the prepared kernel if the VM executable changed.
 
 ## Prepare the kernel
 
-Use `unspin prepare --kernel default|smp|ebpf` to prepare one Alpine
-variant. Without a flag the default stays unchanged. The SMP image comes
-from the pinned upstream release. Set `UNSPIN_EBPF_KERNEL` to the
-matching `unspin-images/dist/unkernel.wasm` for the instrumented build.
-Each variant is verified and compiled into its own cache entry.
+### Choose a kernel
 
-The first `unspin up` downloads the pinned unkernel Wasm kernel and Alpine
+All three Alpine kernels run on Wardite. Set `config.vm.kernel` in the
+Unfile or `vm.kernel` inside a named template. Values can be symbols or
+strings. Each template starts with `:default`.
+
+| Kernel | Use | Limits |
+| --- | --- | --- |
+| `default` | Standard single-CPU kernel | Also used by the Debian sample |
+| `smp` | Two guest CPUs, fixed | No `kwemu_jit`, snapshot, restore, `provision --snapshot` or `--fast-provision` |
+| `ebpf` | Single-CPU kernel with [eBPF tracing](https://github.com/udzura/unspin-images/blob/07cac6e129012736f2be3ed56dcf5b6b406fbe30/docs/ebpf-roadmap.md) | Requires the matching local Wasm file |
+
+```ruby
+Unspin.configure do |config|
+  config.vm.kernel = :default
+  config.vm.template :parallel do |vm|
+    vm.kernel = :smp
+  end
+end
+```
+
+```sh
+unspin prepare --kernel smp
+unspin up --template parallel --name jobs
+unspin ps --json
+unspin exec --target jobs -- cat /sys/devices/system/cpu/online
+unspin halt --target jobs
+```
+
+`prepare` uses `default` unless given `--kernel`. It reads no Unfile and
+does not change a VM's selection. Use `unspin ps` to check each instance.
+
+The SMP host sets `SPINEL_WORKERS=2` for its own process automatically.
+Leave your shell environment unchanged. Before setting the hostname or
+running provisioners, unspin checks that `/sys/devices/system/cpu/online`
+reports `0-1`. A failed read or a different CPU range stops startup.
+Runtime statistics from `memory-inspect` cover CPU 0. Both CPUs use the
+same 128 MiB of guest RAM.
+
+For eBPF, point `UNSPIN_EBPF_KERNEL` at the matching
+[unspin-images build](https://github.com/udzura/unspin-images/tree/07cac6e129012736f2be3ed56dcf5b6b406fbe30).
+A source checkout also looks for `../unspin-images/dist/unkernel.wasm`
+relative to the unspin checkout. The CLI verifies the pinned SHA-256 and
+fails if the requested kernel is unavailable. An explicit path must pass
+verification even when a cached copy exists.
+
+```sh
+export UNSPIN_EBPF_KERNEL=/absolute/path/to/unspin-images/dist/unkernel.wasm
+unspin prepare --kernel ebpf
+```
+
+### Shared image cache
+
+For `default` and `smp`, the first `unspin up` downloads the pinned Wasm kernel and Alpine
 image over HTTPS and checks both SHA-256 digests. It verifies the bundled
 CA archive and appends it to the initramfs in a temporary compiler input.
-Both downloads stay unchanged. To do that work
-ahead of time, run `unspin prepare` after setup from any directory. It
-needs no Unfile and starts no guest.
+Both downloads stay unchanged. Run `unspin prepare` or
+`unspin prepare --kernel smp` after setup from any directory to do that
+work ahead of time. Neither command requires an Unfile or starts a guest.
 
 Images live in `~/.unspin/images/<release>/`. Projects share the prepared
 kernel in `~/.unspin/cache/<build-key>/unkernel.wmir`. Set `UNSPIN_HOME` to
@@ -350,7 +397,7 @@ unspin halt --target fast-b
   for another fast launch. Like a named fork, an instance created this
   way keeps its boot settings and skips provisioning on subsequent cold
   boots. With `persistent = false`, stopping loses all RAM-only changes.
-- The key covers the VM and images, template, hostname, device and runtime
+- The key covers the VM, selected kernel and images, template, hostname, device and runtime
   settings, network policies, and the ordered scripts and their users.
   Declare indirect file dependencies inside the template, for example
   `vm.provision_cache.inputs = ["Gemfile.lock", "setup/version"]`.
@@ -426,7 +473,7 @@ unspin halt --target agent-b
 - Each forwarded guest service gets a new automatic loopback port on a
   named fork. To replace that list, pass one or more `--forward HOST:GUEST`
   arguments. Restoring into a fork retains its own forwarding rules.
-- `snapshots` shows name, source, template and size on a terminal. When
+- `snapshots` shows name, source, template, kernel and size on a terminal. When
   piped, it still prints names alone. Use `--long` for the table or
   `--json` for records with `size_bytes` (manifest, memory and disk files).
 
@@ -455,7 +502,9 @@ Restore and fork use those settings even if the Unfile changes or the
 source disappears. Only use trusted saves. Their settings can activate
 network access and read a shared host directory. The original share must
 remain available. Older saves without origin information still require
-a matching Unfile. An existing restore target must use the saved template.
+a matching Unfile. An existing restore target must use the saved template
+and kernel. Fork into a fresh name to keep the existing target. Forks
+retain the saved kernel. Saves without a kernel field use `default`.
 Regular instances read their template again on the next cold boot.
 The CLI checks image identities and snapshot checksums before halting a
 running VM. The replacement disk is installed only after the guest answers
@@ -519,7 +568,9 @@ Unspin.configure do |config|
 end
 ```
 
-- The hostname defaults to `unspin`. Alpine is the only supported image.
+- The hostname defaults to `unspin`. Alpine supports all three
+  [kernel profiles](#choose-a-kernel). The [Debian sample](docs/debian-ja.md)
+  requires the default kernel.
 - `gc_full_interval` sets how often Spinel runs a full collection on the host.
   The default is every 16 GC cycles. Use an integer from 1 to 4096, or `0`
   for adaptive scheduling. Set it per template and run `unspin restart`

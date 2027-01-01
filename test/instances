@@ -84,6 +84,7 @@ in_project do
     raise "wrong target" unless run("exec", "--target", "foobar", "--", "hostname") == "web\n"
     raise "wrong uid" unless run("sudo", "--target", "jobs", "id", "-u") == "0\n"
     raise "guest argument interpreted" unless run("exec", "echo", "--target", "jobs") == "--target jobs\n"
+    raise "guest kernel flag interpreted" unless run("exec", "echo", "--kernel", "custom") == "--kernel custom\n"
     raise "wrong disk" if File.exist?(".unspin/vms/jobs/data.ext4")
     raise "shared disk" if File.identical?(".unspin/data.ext4", ".unspin/vms/foobar/data.ext4")
     raise "saved script" if File.read(".unspin/vms/foobar/instance.json").include?("private-script")

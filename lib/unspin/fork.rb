@@ -29,6 +29,7 @@ module Unspin
         file.puts "Unspin.configure do |config|"
         file.puts "  config.vm.name = #{@settings.fetch('name').dump}"
         file.puts "  config.vm.image = #{@settings.fetch('image').dump}"
+        file.puts "  config.vm.kernel = :#{@settings.fetch('kernel')}"
         file.puts "  config.vm.persistent = #{@settings.fetch('persistent')}"
         write_network(file)
         file.puts "  config.vm.gc_full_interval = #{@settings.fetch('gc_full_interval')}"

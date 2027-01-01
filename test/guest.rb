@@ -65,13 +65,18 @@ smp = Unspin::VM.host_command(kernel, "probe", kernel: "smp")
 raise smp.inspect unless smp == standard.dup.insert(1, "--smp")
 
 class LaunchProbe
-  attr_reader :command
+  ONLINE = ["cat", "/sys/devices/system/cpu/online"].freeze
+  attr_reader :command, :calls
 
-  def initialize(command)
+  def initialize(command, online: Wardite::Unkernel::Result.new("0-1\n", "", 0, nil))
     @command = command
+    @online = online
+    @calls = []
   end
 
-  def exec(*)
+  def exec(*argv, **)
+    @calls << argv
+    return @online if argv == ONLINE
     Wardite::Unkernel::Result.new("", "", 0, nil)
   end
 
@@ -80,19 +85,46 @@ class LaunchProbe
 end
 
 original = Wardite::Unkernel.method(:boot)
+prepare = Unspin::VM.method(:prepare)
 begin
   Wardite::Unkernel.define_singleton_method(:boot) { |**opts| LaunchProbe.new(opts.fetch(:host_command)) }
-  [false, true].each do |builder|
-    guest = Unspin::Guest.new(config, builder: builder, rootfs: root) {}
+  Unspin::VM.define_singleton_method(:prepare) { |kernel:, rootfs:| [kernel, rootfs] }
+  [["default", false], ["default", true], ["ebpf", false], ["ebpf", true], ["smp", false]].each do |profile, builder|
+    guest = Unspin::Guest.new(config.merge("kernel" => profile), builder: builder, rootfs: root) {}
+    raise "prepared a different kernel or disk" unless guest.prepare == [profile, root]
     guest.cold_boot(kernel, nil)
+    expected = Unspin::VM.host_command(kernel, "probe", rootfs: root, kernel: profile)
     raise guest.vm.command.inspect unless guest.vm.command == expected
+    calls = [["hostname", config.fetch("name")]]
+    calls.unshift(LaunchProbe::ONLINE) if profile == "smp"
+    raise guest.vm.calls.inspect unless guest.vm.calls == calls
+  ensure
+    guest&.shutdown
+  end
+
+  # An unsuccessful read must fail even if the command printed the expected range.
+  [["0\n", "", 0, /online CPUs 0-1, got "0"/],
+   ["0-2\n", "", 0, /online CPUs 0-1, got "0-2"/],
+   ["0-1\n", "read error", 1, /SMP CPU check failed.*read error/]].each do |out, err, code, failure|
+    online = Wardite::Unkernel::Result.new(out, err, code, nil)
+    Wardite::Unkernel.define_singleton_method(:boot) do |**opts|
+      LaunchProbe.new(opts.fetch(:host_command), online: online)
+    end
+    guest = Unspin::Guest.new(config.merge("kernel" => "smp", "scripts" => scripts)) {}
+    guest.cold_boot(kernel, nil)
+    raise "accepted invalid SMP CPU state"
+  rescue RuntimeError => error
+    raise unless failure.match?(error.message)
+    raise guest.vm.calls.inspect unless guest.vm.calls == [LaunchProbe::ONLINE]
   ensure
     guest&.shutdown
   end
 ensure
   Wardite::Unkernel.define_singleton_method(:boot, original)
+  Unspin::VM.define_singleton_method(:prepare, prepare)
 end
-puts "Normal and builder boots preserve the root disk argument OK"
+puts "Normal and builder boots preserve the kernel profile and root disk OK"
+puts "SMP verifies both online CPUs before hostname and provisioning OK"
 
 class RootProbe
   def initialize(report, uid = "1000")
@@ -165,6 +197,7 @@ def debian_config
 end
 
 {
+  "default kernel" => ->(c) { c.kernel = :ebpf },
   "persistent = false" => ->(c) { c.persistent = true },
   "network :disabled" => ->(c) { c.network :enabled },
   "shared directories" => ->(c) { c.share(".") },

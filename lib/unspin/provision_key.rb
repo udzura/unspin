@@ -20,6 +20,8 @@ module Unspin
       @inputs = config.fetch("provision_inputs")
       @stamps = stamps
       settings = Snapshots.settings(config)
+      # Keep cache keys generated before kernel selection valid for default.
+      settings.delete("kernel") if settings.fetch("kernel") == "default"
       # Keep component digests for miss diagnostics without saving the
       # script bodies, input paths or values in the cache index.
       @parts = {

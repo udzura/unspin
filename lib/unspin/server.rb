@@ -56,6 +56,7 @@ module Unspin
       BootLog.record(@instance.boot_log, name, @config.fetch("image")) do |log|
         @boot_log = log
         progress("#{@config['cache_status']}\n") if @config["cache_status"]
+        progress("Wardite kernel: #{@config.fetch('kernel')}\n")
         @guest = Guest.new(@config) { |line| progress(line) }
         kernel = @guest.prepare
         progress("Loading #{File.basename(kernel)} and #{File.basename(@guest.rootfs)}\n")
@@ -98,6 +99,7 @@ module Unspin
 
     def status
       text = +"running: #{@config.fetch('name')} (#{@config.fetch('image')})\n"
+      text << "kernel: #{@config.fetch('kernel')}\n" unless @config.fetch("kernel") == "default"
       @config.fetch("ports").each { |host, guest| text << "TCP 127.0.0.1:#{host} -> #{guest}\n" }
       text
     end
@@ -258,6 +260,7 @@ module Unspin
         run_job(socket, message)
         socket = nil
       when "snapshot"
+        Snapshots.check_kernel!(@config.fetch("kernel"))
         name = message.fetch("name")
         path = Snapshots.path(name, create: true)
         @guest.snapshot(path)

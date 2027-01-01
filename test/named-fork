@@ -101,6 +101,8 @@ in_project do
     info = JSON.parse(File.read(path))
     raise info.inspect unless info.dig("boot", "network") == {"version" => 1, "mode" => "enabled"}
     info["boot"]["network"] = true
+    info.delete("kernel")
+    info.fetch("boot").delete("kernel")
     File.write(path, JSON.generate(info))
     run "up", "--name", "agent-b", "--quiet"
     run "exec", "--target", "agent-b", "test", "-e", "/sys/class/net/eth0"

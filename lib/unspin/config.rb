@@ -16,7 +16,7 @@ module Unspin
     DEFAULT_GC_FULL_INTERVAL = 16
     DEFAULT_PROVISION_TIMEOUT = 600
 
-    attr_accessor :image, :name, :persistent, :gc_full_interval, :idle_gc
+    attr_accessor :image, :kernel, :name, :persistent, :gc_full_interval, :idle_gc
     attr_accessor :kwemu_jit, :wasi, :wasi_cache
     attr_reader :scripts, :provision_cache
 
@@ -41,6 +41,7 @@ module Unspin
     def initialize(network: nil)
       @network = network
       @image = "alpine"
+      @kernel = "default"
       @name = "unspin"
       @persistent = true
       @gc_full_interval = DEFAULT_GC_FULL_INTERVAL
@@ -59,6 +60,7 @@ module Unspin
       config = new(network: Network.from_settings(source))
       config.name = source.fetch("name")
       config.image = source.fetch("image")
+      config.kernel = source.fetch("kernel", "default")
       config.persistent = source.fetch("persistent")
       config.gc_full_interval = source["gc_full_interval"] if source.key?("gc_full_interval")
       config.idle_gc = source["idle_gc"] if source.key?("idle_gc")
@@ -139,7 +141,9 @@ module Unspin
       value
     end
 
-    def settings
+    def settings(kernel: nil)
+      selected = Config.kernel_name(self.kernel)
+      selected = Config.kernel_name(kernel) unless kernel.nil?
       unless ["alpine", Debian::NAME].include?(image)
         raise ArgumentError, "only alpine and #{Debian::NAME} are supported"
       end
@@ -149,6 +153,7 @@ module Unspin
       raise ArgumentError, "persistent must be true or false" unless persistent == true || persistent == false
       raise ArgumentError, "idle_gc must be true or false" unless idle_gc == true || idle_gc == false
       raise ArgumentError, "kwemu_jit must be true or false" unless kwemu_jit == true || kwemu_jit == false
+      raise ArgumentError, "smp kernel does not support kwemu_jit" if selected == "smp" && kwemu_jit
       raise ArgumentError, "wasi must be true or false" unless wasi == true || wasi == false
       raise ArgumentError, "wasi_cache must be true or false" unless wasi_cache == true || wasi_cache == false
       raise ArgumentError, "wasi_cache requires config.vm.wasi = true" if wasi_cache && !wasi
@@ -158,6 +163,7 @@ module Unspin
       network = @network || Network.new(:disabled)
       device = network.settings
       if image == Debian::NAME
+        raise ArgumentError, "Debian requires the default kernel" unless selected == "default"
         raise ArgumentError, "Debian requires persistent = false" if persistent
         raise ArgumentError, "Debian requires network :disabled" if Network.nic?(device)
         raise ArgumentError, "Debian does not support shared directories" if @share
@@ -166,7 +172,7 @@ module Unspin
       if !@forwards.empty? && !Network.nic?(device)
         raise ArgumentError, "port forwarding requires config.vm.network :enabled or :restricted"
       end
-      {"name" => name, "image" => image, "persistent" => persistent,
+      {"name" => name, "image" => image, "kernel" => selected, "persistent" => persistent,
        "gc_full_interval" => gc_full_interval, "idle_gc" => idle_gc,
        "kwemu_jit" => kwemu_jit, "wasi" => wasi, "wasi_cache" => wasi_cache,
        "network" => device, "network_policies" => network.policies, "forwards" => @forwards,
@@ -192,11 +198,11 @@ module Unspin
       yield @templates[key]
     end
 
-    def resolve(key)
-      return settings if key == "default"
+    def resolve(key, kernel: nil)
+      return settings(kernel: kernel) if key == "default"
       config = @templates[key]
       raise ArgumentError, "unknown template #{key}" unless config
-      config.settings
+      config.settings(kernel: kernel)
     end
 
     def validate
@@ -211,7 +217,7 @@ module Unspin
     yield @config
   end
 
-  def self.read_config(template = "default", validate: false)
+  def self.read_config(template = "default", validate: false, kernel: nil)
     # File.file?("Unfile") alone also matches "unfile" on case-insensitive hosts.
     entries = Dir.children(".")
     path = %w[Unfile Unfile.rb unfile.rb].find { |name| entries.include?(name) && File.file?(name) }
@@ -220,7 +226,7 @@ module Unspin
     load File.expand_path(path)
     raise ArgumentError, "missing Unspin.configure block" unless @config
     @config.validate if validate
-    @config.resolve(template)
+    @config.resolve(template, kernel: kernel)
   ensure
     @config = nil
   end

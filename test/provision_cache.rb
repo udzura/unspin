@@ -84,6 +84,13 @@ Dir.mktmpdir("unspin-cache") do |dir|
     File.write("deps.lock", "never copy this")
     cache(config).with_snapshot { |p, _, msg| raise msg unless p == path && msg.include?("hit") }
 
+    %w[miss hit].each do |decision|
+      cache(config.merge("kernel" => "ebpf")).with_snapshot do |other, source, message|
+        raise message unless other != path && message.include?(decision) && source.fetch("kernel") == "ebpf"
+      end
+    end
+    cache(config).with_snapshot { |p, _, msg| raise msg unless p == path && msg.include?("hit") }
+
     broken = -> { cache(config).with_snapshot { raise "restored broken entry" } }
     count = File.size("builds")
     File.chmod(0o755, path)

@@ -91,7 +91,7 @@ module Unspin
         puts "Created Unfile. Review it, then run unspin up."
       when "validate"
         config = Unspin.read_config(@template || "default", validate: !@template)
-        puts "Valid Unfile (#{config['image']}, #{config['scripts'].size} provisioners)"
+        puts "Valid Unfile (#{config['image']}, kernel #{config['kernel']}, #{config['scripts'].size} provisioners)"
       when "doctor"
         require_relative "doctor"
         return Doctor.new.run
@@ -176,7 +176,10 @@ module Unspin
         config = Config.from_settings(boot, boot.fetch("forwards")).settings
         return config.merge("template" => template, "from" => info["from"], "detached" => true)
       end
-      Unspin.read_config(template).merge("template" => template)
+      override = info.fetch("kernel") if info && info["kernel_override"]
+      config = Unspin.read_config(template, kernel: override).merge("template" => template)
+      config["kernel_override"] = true if override
+      config
     end
 
     def list_instances(json)
@@ -184,10 +187,10 @@ module Unspin
       if json
         puts JSON.generate(rows)
       else
-        table = [%w[NAME TEMPLATE STATE FROM PORTS]]
+        table = [%w[NAME TEMPLATE KERNEL STATE FROM PORTS]]
         rows.each do |row|
           ports = row["ports"].map { |host, guest| "#{host}:#{guest}" }
-          table << [row["name"], row["template"], row["state"], row["from"] || "-",
+          table << [row["name"], row["template"], row["kernel"], row["state"], row["from"] || "-",
                     ports.empty? ? "-" : ports.join(",")]
         end
         print_table(table)
@@ -329,10 +332,10 @@ module Unspin
       if args == ["--json"]
         puts JSON.generate(names.map { |name| Snapshots.describe(name) })
       elsif args == ["--long"] || STDOUT.tty?
-        table = [%w[NAME SOURCE TEMPLATE BYTES]]
+        table = [%w[NAME SOURCE TEMPLATE KERNEL BYTES]]
         names.each do |name|
           row = Snapshots.describe(name)
-          table << [name, row["source"] || "-", row["template"] || "-", row["size_bytes"].to_s]
+          table << [name, row["source"] || "-", row["template"] || "-", row["kernel"], row["size_bytes"].to_s]
         end
         print_table(table)
       else
@@ -355,9 +358,10 @@ module Unspin
       name = Snapshots.validate(options["--snapshot"])
       template = Unspin.identifier(options.fetch("--template", "default"), "template")
       config = Unspin.read_config(template).merge("template" => template)
-      ENV.update(VM.environment(gc_full_interval: config.fetch("gc_full_interval")))
       log = BootLog.new(STDERR)
-      result = SnapshotBuilder.new(config) { |line| log.write(line) }.build(name)
+      builder = SnapshotBuilder.new(config) { |line| log.write(line) }
+      ENV.update(VM.environment(gc_full_interval: config.fetch("gc_full_interval")))
+      result = builder.build(name)
       log.draw
       print_provision(result)
       puts "saved #{name}" if result.fetch("code").zero?
@@ -373,6 +377,7 @@ module Unspin
       require_relative "provision_cache"
       if (info = @instance.metadata)
         check_template(info)
+        check_fast_kernel(info.fetch("kernel"))
         if (socket = @instance.connect)
           return request(socket, "status", {}, quiet: quiet)
         end
@@ -382,8 +387,10 @@ module Unspin
       @instance.check_unused!
       template = @template || "default"
       config = Unspin.read_config(template).merge("template" => template, "quiet" => quiet)
+      check_fast_kernel(config.fetch("kernel"))
       raise ArgumentError, "Debian does not support --fast-provision" if config["image"] == Debian::NAME
       VM.check_build
+      VM.check_kernel(config.fetch("kernel"))
       VM.network_options(config)
       ENV.update(VM.environment(gc_full_interval: config.fetch("gc_full_interval")))
       log = BootLog.new(STDERR) unless quiet
@@ -405,6 +412,16 @@ module Unspin
       socket&.close
     end
 
+    def check_fast_kernel(kernel)
+      raise ArgumentError, "smp kernel does not support --fast-provision" if kernel == "smp"
+    end
+
+    def check_running_kernel(kernel, info)
+      return if !kernel || kernel == info.fetch("kernel")
+      raise ArgumentError, "instance #{@instance.name} is running with kernel #{info['kernel']}. " \
+                           "Use unspin restart --target #{@instance.name}"
+    end
+
     def snapshot_command(command, args)
       return list_snapshots(args) if command == "snapshots"
       if command == "snapshot" && args.size == 2 && args.first == "--delete"
@@ -415,10 +432,14 @@ module Unspin
       return fork_snapshot(args) if command == "fork"
       raise ArgumentError, "usage: unspin #{command} NAME [--target INSTANCE]" unless args.size == 1
       name = Snapshots.validate(args.first)
+      info = @instance.metadata
+      Snapshots.check_kernel!(info.fetch("kernel")) if info
       return client(command, args) if command == "snapshot"
 
       path, config = Snapshots.verify(name)
-      info = @instance.metadata
+      if info && info.fetch("kernel") != config.fetch("kernel")
+        raise ArgumentError, "target uses a different kernel. Fork into a new instance instead"
+      end
       if info && info["template"] != config["template"]
         raise ArgumentError, "target uses a different template. Fork into a new instance instead"
       end
@@ -427,6 +448,9 @@ module Unspin
         config = Config.from_settings(config, info.fetch("boot").fetch("forwards")).settings.merge(
           "template" => config["template"], "from" => name, "detached" => true
         )
+      elsif (info && info["kernel_override"]) || (!info && config.fetch("kernel") != "default")
+        # Preserve an explicit selection or a non-default restore to a fresh name.
+        config["kernel_override"] = true
       end
       start(false, restart: true, config: config, restore: path)
     end
@@ -444,6 +468,7 @@ module Unspin
       return start_new_from_snapshot(path, source, project.settings) unless dir
 
       VM.check_build
+      VM.check_kernel(project.settings.fetch("kernel"))
       VM.network_options(project.settings)
       project.create(dir)
       Dir.chdir(dir) do
@@ -465,12 +490,13 @@ module Unspin
     end
 
     def start(quiet, restart: false, config: instance_config, restore: nil)
-      @instance.directory?(create: true)
-      if !restart && (socket = @instance.connect)
+      if !restart && @instance.directory? && (socket = @instance.connect)
         raise "instance #{@instance.name} already exists" if config["new_instance"]
+        check_running_kernel(config.fetch("kernel"), @instance.metadata)
         return request(socket, "status", {}, quiet: quiet)
       end
       VM.check_build
+      VM.check_kernel(config.fetch("kernel"))
       VM.network_options(config)
       if config["image"] == Debian::NAME
         # Fail before stopping a running target. Guest.prepare checks again
@@ -478,6 +504,13 @@ module Unspin
         Debian.verify_disk!
         VM.guest_archive(VM::DISTRO, Images::DISTRO_SHA256)
       end
+      # A new kernel might still need a download or compilation. Keep the
+      # current guest reachable until its replacement is ready to boot.
+      if restart && (info = @instance.metadata) && info.fetch("kernel") != config.fetch("kernel")
+        rootfs = config["image"] == Debian::NAME ? Debian::DISK : VM::ALPINE
+        VM.prepare(rootfs: rootfs, kernel: config.fetch("kernel")) { |line| warn line unless quiet }
+      end
+      @instance.directory?(create: true)
       with_stopped_vm {} if restart
       local, remote = UNIXSocket.pair
       log = File.open(@instance.log, File::WRONLY | File::CREAT | File::APPEND | File::NOFOLLOW, 0o600)

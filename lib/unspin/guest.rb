@@ -26,13 +26,14 @@ module Unspin
 
     def prepare
       Debian.verify_disk!(@rootfs) if @debian
-      VM.prepare(rootfs: @rootfs) { |line| @progress.call("#{line}\n") }
+      VM.prepare(kernel: @config.fetch("kernel"), rootfs: @rootfs) { |line| @progress.call("#{line}\n") }
     end
 
     def cold_boot(kernel, disk, log: nil, forwards: @config.fetch("forwards"))
       # Defer a foreground build's cancellation until we own the session
       # and can shut it down. Provisioners remain interruptible.
       Thread.handle_interrupt(Interrupt => :never) { boot(kernel, disk, forwards: forwards) }
+      verify_smp_cpus! if @config.fetch("kernel") == "smp"
       name = @config.fetch("name")
       @progress.call("Setting hostname to #{name}\n")
       hostname = @vm.exec("hostname", name, user: "0")
@@ -41,6 +42,7 @@ module Unspin
     end
 
     def restore(kernel, disk, path)
+      Snapshots.check_kernel!(@config.fetch("kernel"))
       boot(kernel, disk, restore: path)
       state = Wardite::Unkernel::Snapshot.new(path)
       @pending = state.metadata.fetch("console").unpack1("m0")
@@ -100,6 +102,16 @@ module Unspin
 
     private
 
+    def verify_smp_cpus!
+      path = "/sys/devices/system/cpu/online"
+      result = @vm.exec("cat", path, user: "0", timeout: 20)
+      raise "SMP CPU check failed reading #{path}: #{result.stderr.strip}" unless result.success?
+      online = result.stdout.chomp
+      raise "SMP requires online CPUs 0-1, got #{online.inspect}" unless online == "0-1"
+    rescue Timeout::Error, IOError => error
+      raise "SMP CPU check failed reading #{path}: #{error.message}"
+    end
+
     def boot(kernel, disk, restore: nil, forwards: @config.fetch("forwards"))
       phase = @builder && !restore ? "setup" : "runtime"
       network = VM.network_options(@config, phase: phase)
@@ -121,7 +133,8 @@ module Unspin
       begin
         @config["ports"] = Ports.bind(forwards) do |ports|
           @vm = Wardite::Unkernel.boot(
-            host_command: VM.host_command(kernel, @config.fetch("instance"), rootfs: @rootfs),
+            host_command: VM.host_command(kernel, @config.fetch("instance"),
+                                          kernel: @config.fetch("kernel"), rootfs: @rootfs),
             kwemu_jit: @config.fetch("kwemu_jit"),
             wasi: @config.fetch("wasi"), wasi_cache: @config.fetch("wasi_cache"),
             wasi_command: @config["wasi"] ? [VM::BINARY, "--wasi-worker"] : nil,
