@@ -57,13 +57,18 @@ module Unspin
       return unless directory?
       # Older projects have a disk or socket but no instance.json.
       if name == "default" && !File.exist?(manifest) && (File.exist?(disk) || File.socket?(socket))
-        return {"template" => "default", "ports" => []}
+        return {"template" => "default", "kernel" => "default", "ports" => []}
       end
       File.open(manifest, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |file|
         stat = file.stat
         raise "invalid instance file" unless stat.file? && stat.uid == Process.uid && stat.nlink == 1
         info = JSON.parse(file.read)
         Unspin.identifier(info.fetch("template"), "template")
+        # Old instance and detached boot records predate kernel selection.
+        info["kernel"] = Config.kernel_name(info.fetch("kernel", "default"))
+        if info["boot"] && info["boot"].fetch("kernel", "default") != info["kernel"]
+          raise "inconsistent instance and boot kernels"
+        end
         info
       end
     rescue Errno::ENOENT
@@ -79,7 +84,9 @@ module Unspin
 
     # Publish only once the guest is ready. Never persist provisioner bodies.
     def record(config)
-      info = {"template" => config.fetch("template"), "ports" => config.fetch("ports")}
+      info = {"template" => config.fetch("template"), "ports" => config.fetch("ports"),
+              "kernel" => config.fetch("kernel")}
+      info["kernel_override"] = true if config["kernel_override"]
       info["from"] = config["from"]
       if config["detached"]
         info["boot"] = Snapshots.settings(config).merge("forwards" => config.fetch("forwards"))
@@ -102,7 +109,7 @@ module Unspin
         next unless info
         connection = instance.connect
         connection&.close
-        rows << {"name" => name, "template" => info.fetch("template"),
+        rows << {"name" => name, "template" => info.fetch("template"), "kernel" => info.fetch("kernel"),
                  "state" => connection ? "running" : "stopped", "from" => info["from"],
                  "ports" => connection ? info.fetch("ports") : []}
       end

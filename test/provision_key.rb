@@ -55,7 +55,7 @@ Dir.mktmpdir("unspin-key") do |dir|
     # A new wait limit applies only when a script actually runs.
     longer = source.merge("scripts" => source.fetch("scripts").map { |s| s.merge("timeout" => 1200) })
     raise "timeout invalidated a completed build" unless Unspin::ProvisionKey.new(longer, binary: "vm").digest == baseline.digest
-    {"name" => "other", "template" => "other", "persistent" => false, "gc_full_interval" => 32,
+    {"name" => "other", "template" => "other", "kernel" => "ebpf", "persistent" => false, "gc_full_interval" => 32,
      "idle_gc" => true, "kwemu_jit" => true, "wasi" => true, "wasi_cache" => true,
      "share" => dir, "share_target" => "/mnt/src", "network" => Unspin::Network.new(:disabled).settings,
      "scripts" => [{"user" => "0", "script" => "echo secret"}]}.each do |field, value|

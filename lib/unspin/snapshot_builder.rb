@@ -6,11 +6,13 @@ module Unspin
   # A foreground VM with no instance lock, control socket or reusable disk.
   class SnapshotBuilder
     def initialize(config, &progress)
+      Snapshots.check_kernel!(config.fetch("kernel"))
       @config = config.merge("instance" => "provision")
       @progress = progress
     end
 
     def build(name)
+      VM.check_kernel(@config.fetch("kernel"))
       Instance.directory?(STATE, create: true)
       target = Snapshots.path(name, create: true)
       check_unused(target)

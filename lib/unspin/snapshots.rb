@@ -5,7 +5,7 @@ module Unspin
     DIRECTORY = File.join(STATE, "snapshots")
     NAME = /\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\z/
     SETTINGS = %w[
-      name image persistent network share share_target gc_full_interval idle_gc
+      name image kernel persistent network share share_target gc_full_interval idle_gc
       kwemu_jit wasi wasi_cache
     ].freeze
 
@@ -55,8 +55,12 @@ module Unspin
       Dir.rmdir(dir)
     end
 
+    def self.check_kernel!(kernel)
+      raise ArgumentError, "smp kernel does not support snapshot or restore" if kernel == "smp"
+    end
+
     def self.settings(config)
-      images = config.fetch("image") == Debian::NAME ? Debian.images : Images::SHA256
+      images = config.fetch("image") == Debian::NAME ? Debian.images : Images.for_kernel(config.fetch("kernel"))
       saved = SETTINGS.to_h { |key| [key, config.fetch(key)] }.merge("images" => images)
       if Network.saved_mode(saved.fetch("network")) == :restricted
         saved["network_policies"] = {"runtime" => config.fetch("network_policies").fetch("runtime")}
@@ -65,6 +69,7 @@ module Unspin
     end
 
     def self.metadata(config, console)
+      check_kernel!(config.fetch("kernel"))
       origin = {"source" => config.fetch("instance"), "template" => config.fetch("template"),
                 "forwards" => config.fetch("forwards")}
       {"settings" => settings(config), "origin" => origin, "console" => [console].pack("m0")}
@@ -78,7 +83,8 @@ module Unspin
 
     def self.describe(name)
       dir = path(name)
-      origin = open(dir).metadata.fetch("origin", {})
+      metadata = open(dir).metadata
+      origin = metadata.fetch("origin", {})
       size = 0
       %w[manifest.json memory.bin disk.bin].each do |file|
         entry = File.join(dir, file)
@@ -87,7 +93,8 @@ module Unspin
         raise "invalid snapshot file" unless stat.file?
         size += stat.size
       end
-      {"name" => name, "source" => origin["source"], "template" => origin["template"], "size_bytes" => size}
+      {"name" => name, "source" => origin["source"], "template" => origin["template"],
+       "kernel" => metadata.fetch("settings").fetch("kernel", "default"), "size_bytes" => size}
     end
 
     def self.verify(name)
@@ -99,8 +106,10 @@ module Unspin
     # may need the original Unfile to recover pre-metadata settings.
     def self.verify_path(dir, legacy: false)
       state = open(dir)
-      # Older snapshots ran with these features disabled.
-      saved = {"kwemu_jit" => false, "wasi" => false, "wasi_cache" => false}.merge(state.metadata.fetch("settings"))
+      # Older snapshots used the default kernel with these features disabled.
+      saved = {"kernel" => "default", "kwemu_jit" => false, "wasi" => false,
+               "wasi_cache" => false}.merge(state.metadata.fetch("settings"))
+      check_kernel!(saved.fetch("kernel"))
       saved["network"] = Network.normalize(saved.fetch("network"))
       state.metadata.fetch("console").unpack1("m0")
       origin = state.metadata["origin"]
