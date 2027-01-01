@@ -131,6 +131,14 @@ module Unspin
       @scripts << {"script" => script, "user" => privileged ? "0" : "", "timeout" => timeout}
     end
 
+    def self.kernel_name(value)
+      value = value.to_s if value.is_a?(Symbol)
+      unless Images::KERNELS.key?(value)
+        raise ArgumentError, "expected kernel default, smp or ebpf, got #{value.inspect}"
+      end
+      value
+    end
+
     def settings
       unless ["alpine", Debian::NAME].include?(image)
         raise ArgumentError, "only alpine and #{Debian::NAME} are supported"
