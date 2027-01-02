@@ -956,6 +956,8 @@ in a project with a trusted Unfile.
 
 ## Development
 
+[ADR 0001](docs/adr/0001-unspin-audit.md) proposes a VM audit log (in Japanese).
+
 On macOS, run `./script/test-macos` before pushing. It uses the existing
 source build, runs `doctor` and the image preparation tests, then boots
 and restarts a temporary VM to check process names and opt-out. Run
